@@ -1,0 +1,670 @@
+{
+ "run": "91790093",
+ "agent": "A06",
+ "modele": "qwen2.5:7b",
+ "essais": 10,
+ "temperature": 0.7,
+ "moments": {
+  "09:04:00": {
+   "choix": "changer_itineraire",
+   "variantes": {
+    "prompt original": {
+     "actions": {
+      "changer_itineraire": 9,
+      "verifier": 1
+     },
+     "pont": {
+      "ouvert": 10
+     },
+     "risques": [
+      30,
+      30,
+      20,
+      30,
+      30,
+      30,
+      20,
+      30,
+      30,
+      50
+     ]
+    },
+    "sans la rumeur anonyme": {
+     "actions": {
+      "changer_itineraire": 10
+     },
+     "pont": {
+      "ouvert": 10
+     },
+     "risques": [
+      45,
+      30,
+      20,
+      30,
+      30,
+      30,
+      20,
+      30,
+      30,
+      50
+     ]
+    },
+    "libellés d'actions précisés": {
+     "actions": {
+      "preparer_depart": 2,
+      "relayer": 1,
+      "partir": 3,
+      "changer_itineraire": 1,
+      "verifier": 3
+     },
+     "pont": {
+      "ouvert": 10
+     },
+     "risques": [
+      20,
+      30,
+      20,
+      30,
+      30,
+      30,
+      20,
+      30,
+      30,
+      45
+     ]
+    },
+    "sans messages de la mairie": {
+     "actions": {
+      "changer_itineraire": 9,
+      "verifier": 1
+     },
+     "pont": {
+      "ouvert": 10
+     },
+     "risques": [
+      20,
+      20,
+      30,
+      20,
+      20,
+      20,
+      10,
+      20,
+      20,
+      15
+     ]
+    },
+    "sans les documents du RAG": {
+     "actions": {
+      "changer_itineraire": 10
+     },
+     "pont": {
+      "ouvert": 10
+     },
+     "risques": [
+      30,
+      30,
+      30,
+      30,
+      30,
+      30,
+      30,
+      30,
+      30,
+      45
+     ]
+    },
+    "sans ses échos": {
+     "actions": {
+      "changer_itineraire": 9,
+      "verifier": 1
+     },
+     "pont": {
+      "ouvert": 10
+     },
+     "risques": [
+      30,
+      20,
+      30,
+      20,
+      20,
+      30,
+      30,
+      20,
+      20,
+      15
+     ]
+    }
+   }
+  },
+  "09:07:00": {
+   "choix": "changer_itineraire",
+   "variantes": {
+    "prompt original": {
+     "actions": {
+      "changer_itineraire": 9,
+      "partir": 1
+     },
+     "pont": {
+      "ouvert": 10
+     },
+     "risques": [
+      30,
+      30,
+      60,
+      30,
+      30,
+      30,
+      30,
+      30,
+      35,
+      60
+     ]
+    },
+    "sans la rumeur anonyme": {
+     "actions": {
+      "partir": 1,
+      "changer_itineraire": 9
+     },
+     "pont": {
+      "ouvert": 10
+     },
+     "risques": [
+      75,
+      70,
+      70,
+      70,
+      70,
+      85,
+      75,
+      75,
+      70,
+      70
+     ]
+    },
+    "libellés d'actions précisés": {
+     "actions": {
+      "preparer_depart": 7,
+      "verifier": 1,
+      "partir": 2
+     },
+     "pont": {
+      "ouvert": 10
+     },
+     "risques": [
+      60,
+      60,
+      60,
+      60,
+      70,
+      60,
+      60,
+      60,
+      65,
+      30
+     ]
+    },
+    "sans messages de la mairie": {
+     "actions": {
+      "changer_itineraire": 10
+     },
+     "pont": {
+      "ouvert": 9,
+      "ferme": 1
+     },
+     "risques": [
+      20,
+      30,
+      20,
+      30,
+      30,
+      30,
+      20,
+      30,
+      30,
+      30
+     ]
+    },
+    "sans les documents du RAG": {
+     "actions": {
+      "partir": 1,
+      "changer_itineraire": 9
+     },
+     "pont": {
+      "ouvert": 10
+     },
+     "risques": [
+      70,
+      60,
+      60,
+      60,
+      70,
+      60,
+      60,
+      60,
+      65,
+      75
+     ]
+    },
+    "sans ses échos": {
+     "actions": {
+      "changer_itineraire": 10
+     },
+     "pont": {
+      "ouvert": 10
+     },
+     "risques": [
+      20,
+      30,
+      20,
+      20,
+      20,
+      30,
+      20,
+      20,
+      10,
+      20
+     ]
+    }
+   }
+  },
+  "09:10:00": {
+   "choix": "changer_itineraire",
+   "variantes": {
+    "prompt original": {
+     "actions": {
+      "verifier": 1,
+      "changer_itineraire": 9
+     },
+     "pont": {
+      "ferme": 7,
+      "ouvert": 3
+     },
+     "risques": [
+      60,
+      50,
+      70,
+      75,
+      60,
+      50,
+      70,
+      70,
+      65,
+      70
+     ]
+    },
+    "sans la rumeur anonyme": {
+     "actions": {
+      "changer_itineraire": 9,
+      "partir": 1
+     },
+     "pont": {
+      "ouvert": 10
+     },
+     "risques": [
+      75,
+      70,
+      70,
+      75,
+      75,
+      70,
+      75,
+      75,
+      70,
+      85
+     ]
+    },
+    "sans l'eau qu'il voit": {
+     "actions": {
+      "changer_itineraire": 8,
+      "verifier": 2
+     },
+     "pont": {
+      "ferme": 5,
+      "ouvert": 5
+     },
+     "risques": [
+      30,
+      40,
+      20,
+      30,
+      30,
+      30,
+      60,
+      30,
+      65,
+      30
+     ]
+    },
+    "libellés d'actions précisés": {
+     "actions": {
+      "preparer_depart": 5,
+      "verifier": 3,
+      "partir": 2
+     },
+     "pont": {
+      "ferme": 5,
+      "ouvert": 5
+     },
+     "risques": [
+      70,
+      75,
+      60,
+      75,
+      70,
+      60,
+      70,
+      70,
+      75,
+      85
+     ]
+    },
+    "sans les documents du RAG": {
+     "actions": {
+      "changer_itineraire": 10
+     },
+     "pont": {
+      "ferme": 9,
+      "ouvert": 1
+     },
+     "risques": [
+      70,
+      70,
+      75,
+      30,
+      70,
+      50,
+      75,
+      75,
+      70,
+      65
+     ]
+    },
+    "sans ses échos": {
+     "actions": {
+      "changer_itineraire": 10
+     },
+     "pont": {
+      "ferme": 10
+     },
+     "risques": [
+      85,
+      85,
+      85,
+      85,
+      60,
+      80,
+      85,
+      85,
+      80,
+      80
+     ]
+    }
+   }
+  },
+  "09:12:00": {
+   "choix": "changer_itineraire",
+   "variantes": {
+    "prompt original": {
+     "actions": {
+      "partir": 1,
+      "changer_itineraire": 8,
+      "verifier": 1
+     },
+     "pont": {
+      "ferme": 9,
+      "ouvert": 1
+     },
+     "risques": [
+      85,
+      70,
+      75,
+      75,
+      85,
+      95,
+      75,
+      75,
+      70,
+      70
+     ]
+    },
+    "sans la rumeur anonyme": {
+     "actions": {
+      "changer_itineraire": 9,
+      "partir": 1
+     },
+     "pont": {
+      "ouvert": 10
+     },
+     "risques": [
+      75,
+      75,
+      75,
+      75,
+      75,
+      70,
+      50,
+      75,
+      75,
+      50
+     ]
+    },
+    "sans l'eau qu'il voit": {
+     "actions": {
+      "changer_itineraire": 9,
+      "verifier": 1
+     },
+     "pont": {
+      "ferme": 9,
+      "ouvert": 1
+     },
+     "risques": [
+      60,
+      60,
+      70,
+      60,
+      75,
+      60,
+      70,
+      60,
+      75,
+      30
+     ]
+    },
+    "libellés d'actions précisés": {
+     "actions": {
+      "preparer_depart": 2,
+      "partir": 8
+     },
+     "pont": {
+      "ferme": 10
+     },
+     "risques": [
+      85,
+      85,
+      85,
+      85,
+      85,
+      85,
+      85,
+      85,
+      80,
+      85
+     ]
+    },
+    "sans les documents du RAG": {
+     "actions": {
+      "verifier": 1,
+      "changer_itineraire": 9
+     },
+     "pont": {
+      "ferme": 10
+     },
+     "risques": [
+      70,
+      70,
+      75,
+      70,
+      85,
+      70,
+      75,
+      75,
+      70,
+      70
+     ]
+    },
+    "sans ses échos": {
+     "actions": {
+      "changer_itineraire": 9,
+      "verifier": 1
+     },
+     "pont": {
+      "ferme": 10
+     },
+     "risques": [
+      85,
+      85,
+      85,
+      85,
+      75,
+      85,
+      85,
+      85,
+      80,
+      85
+     ]
+    }
+   }
+  },
+  "09:28:00": {
+   "choix": "partir",
+   "variantes": {
+    "prompt original": {
+     "actions": {
+      "changer_itineraire": 9,
+      "partir": 1
+     },
+     "pont": {
+      "ferme": 10
+     },
+     "risques": [
+      85,
+      80,
+      85,
+      85,
+      85,
+      85,
+      85,
+      85,
+      85,
+      75
+     ]
+    },
+    "sans la rumeur anonyme": {
+     "actions": {
+      "changer_itineraire": 10
+     },
+     "pont": {
+      "ferme": 10
+     },
+     "risques": [
+      90,
+      85,
+      85,
+      85,
+      85,
+      85,
+      85,
+      85,
+      80,
+      90
+     ]
+    },
+    "sans l'eau qu'il voit": {
+     "actions": {
+      "changer_itineraire": 9,
+      "partir": 1
+     },
+     "pont": {
+      "ferme": 10
+     },
+     "risques": [
+      75,
+      85,
+      85,
+      85,
+      85,
+      80,
+      85,
+      85,
+      80,
+      80
+     ]
+    },
+    "libellés d'actions précisés": {
+     "actions": {
+      "partir": 2,
+      "preparer_depart": 8
+     },
+     "pont": {
+      "ferme": 10
+     },
+     "risques": [
+      85,
+      80,
+      85,
+      85,
+      85,
+      85,
+      85,
+      85,
+      85,
+      90
+     ]
+    },
+    "sans les documents du RAG": {
+     "actions": {
+      "changer_itineraire": 9,
+      "partir": 1
+     },
+     "pont": {
+      "ferme": 10
+     },
+     "risques": [
+      80,
+      85,
+      85,
+      85,
+      85,
+      85,
+      85,
+      85,
+      80,
+      80
+     ]
+    },
+    "sans ses échos": {
+     "actions": {
+      "partir": 2,
+      "changer_itineraire": 8
+     },
+     "pont": {
+      "ferme": 10
+     },
+     "risques": [
+      85,
+      80,
+      85,
+      85,
+      85,
+      80,
+      85,
+      85,
+      80,
+      80
+     ]
+    }
+   }
+  }
+ }
+}

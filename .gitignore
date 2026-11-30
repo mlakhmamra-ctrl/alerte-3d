@@ -3,6 +3,7 @@ __pycache__/
 godot/.godot/
 data/runs/*.jsonl
 !data/runs/exemple_regles_pont_ferme.jsonl
+!data/runs/scene_rumeur.jsonl
 data/batch_*.json
 data/rag_eval.md
 # réglages de l'interface de gestion des villageois (propres à chaque machine)

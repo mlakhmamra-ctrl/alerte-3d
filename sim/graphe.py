@@ -27,6 +27,7 @@ class Etat(TypedDict, total=False):
     decideur: str                  # rule, big ou small
     r: Optional[dict]              # ce que le RAG a retrouvé
     chemin: Annotated[list, operator.add]
+    scene: Optional[dict]          # habitant suivi (SCENE) : ce qu'il sait avant de décider, et ce que les règles feraient
 
 async def observer(e):
     a, w = e["agent"], e["monde"]
@@ -41,7 +42,8 @@ async def observer(e):
         await a.reroute(w, now, None, "cherche un autre chemin")
         if a.state == "blocked": suite = "fin"
         elif a.state == "walking": suite = "regles"
-    return {"t_info": now, "suite": suite, "chemin": ["observer"]}
+    scene = a.scene_snapshot(w, now) if suite != "fin" and a.id in w.scene else None   # photo AVANT la décision
+    return {"t_info": now, "suite": suite, "chemin": ["observer"], "scene": scene}
 
 async def se_souvenir(e):
     a = e["agent"]; a.thinking = True
@@ -68,7 +70,7 @@ async def regles(e):
 
 async def agir(e):
     chemin = e["chemin"] + ["agir"]
-    await e["agent"].conclude(e["monde"], e["decision"], e.get("decideur", "rule"), e.get("r"), e["t_info"], chemin)
+    await e["agent"].conclude(e["monde"], e["decision"], e.get("decideur", "rule"), e.get("r"), e["t_info"], chemin, e.get("scene"))
     return {"chemin": ["agir"]}
 
 # Aiguillages en async : une fonction synchrone serait exécutée par LangGraph dans un pool de threads (aller-retour à chaque réflexion)

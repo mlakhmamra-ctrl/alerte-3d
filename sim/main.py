@@ -44,6 +44,7 @@ FACE_DIST = 15.0                                             # m : à portée de
 SIREN_R = 90.0 * WORLD_SCALE                                 # m autour de la place : on entend la sirène de la mairie
 FAMILY_WAIT = float(env("FAMILY_WAIT", 5))                   # min : un habitant prêt attend au plus ce temps les autres membres de son foyer
 DELAY = {"face_a_face": (.1, .5), "telephone": (.3, 1.5), "groupe": (.5, 3.0)}   # min avant d'être lu, par canal
+SCENE = env("SCENE", "")                                     # enregistrement de scène : habitants suivis en détail (A04,A06 ; all = tous), voir docs/scene.md
 VILLAGEOIS = env("VILLAGEOIS_FILE", os.path.join(os.path.dirname(RUNS.rstrip("/")) or ".", "villageois.json"))   # réglages de l'interface de gestion
 
 def custom():
@@ -105,6 +106,8 @@ class World:
             if isinstance(lot, dict): add_batch(s.profiles, lot, s.rng, k)
         s.profiles = apply_overrides(s.profiles, cu.get("profiles", {}))
         s.agents = {}
+        ids = [p["id"] for p in s.profiles]
+        s.scene = set(ids) if SCENE == "all" else {x.strip() for x in SCENE.split(",") if x.strip() in ids}
         for p in s.profiles:
             home = s.streets.add_home(p["id"], *p["pos"])
             a = Agent(p, home, random.Random(s.rng.random())); a.model = s.llm.model_of(a.kind); s.agents[a.id] = a
@@ -471,7 +474,7 @@ class World:
         await s.emit("run.start", None, n_agents=len(s.agents), max_agents=MAX_AGENTS, lots=(s.custom.get("settings") or {}).get("lots") or [], overrides=s.custom.get("profiles") or {}, mode=s.mode, scenario=s.scenario, seed=s.seed, time_scale=s.clock.scale, t_start=T_START, t_end=T_END,
                      update_at=UPDATE_AT, rumor_at=RUMOR_AT, bridge_close_at=s.bridge_close_at, models={"big": s.llm.model_of("big"), "small": s.llm.model_of("small")},
                      llm_agents=s.llm_ids, apis=[b.info() for b in s.llm.backends], crue=s.flood.info(), crues={k: v["nom"] for k, v in CRUES.items()},
-                     panne_reseau=PANNE_RESEAU, canaux=list(CANAUX), families=s.families, custom=bool(s.custom),
+                     panne_reseau=PANNE_RESEAU, canaux=list(CANAUX), families=s.families, custom=bool(s.custom), **({"scene": sorted(s.scene)} if s.scene else {}),
                      map={"x0": X0, "x1": X1, "z0": Z0, "z1": Z1, "cell": CELL, "nx": NX, "nz": NZ, "river_z": RIVER_Z, "river_w": RIVER_W, "bed_y": BED_Y, "world_scale": WORLD_SCALE, "pass_x": PASS_X},
                      heightmap=heightmap(), streets=s.streets.export(),
                      refuges=[{"id": r, "name": R["name"], "cap": R["cap"], "x": s.streets.nodes[R["node"]][0], "z": s.streets.nodes[R["node"]][1], "radius": REFUGE_R} for r, R in REFUGES.items()],
