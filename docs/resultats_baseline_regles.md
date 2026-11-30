@@ -16,4 +16,5 @@ Tableau produit par `python tools/analyse_runs.py data/runs` (moyenne ± écart-
 - Une mise à jour à 09:10 fait partir tout le monde environ 6 à 10 minutes plus tôt.
 - Piège intéressant : pont fermé + mairie à 09:10 donne `exact_bridge` = 0. La mairie a dit « ouvert » à 09:10, ce qui était vrai à ce moment, puis le pont a fermé à 09:20 sans nouveau bulletin. Une information juste mais périmée fait autant de dégâts qu'une rumeur.
 - `common_context_avg` distingue bien les situations (0,56 quand la mairie confirme tôt un pont ouvert, contre 0,09 à 0,23 dans les autres cas) : c'est l'argument pour B3.
-- Ces chiffres sont ceux des règles seules. Les comparaisons avec les agents LLM restent à faire avec Ollama.
+- Ces chiffres sont ceux des règles seules. Des runs avec de vrais LLM ont été faits depuis
+  ([bilan_problemes.md](bilan_problemes.md)), mais la comparaison systématique avec les règles reste à faire.

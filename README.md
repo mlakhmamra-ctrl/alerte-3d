@@ -16,7 +16,7 @@ pendant une crue des alertes de la mairie, des rumeurs et des messages de leurs 
 | **Décision des agents** | un graphe LangGraph : observer → se souvenir (RAG) → décider (LLM) → valider → agir, avec secours par les règles |
 | **Mémoire et RAG** | dans PostgreSQL (pgvector) pendant le run : souvenirs, messages, tableau commun du quartier, documents |
 | **Quartier** | plan de la fiche au centre + quartiers Ouest et Est, 5 refuges (99 places) ; crue lente, rapide ou éclair |
-| **Runs enregistrés** | 64 runs complets, dont **51 avec de vrais appels LLM** (Ollama et Groq) |
+| **Runs enregistrés** | 76 runs complets dans `data/runs/`, dont **63 avec des décisions de vrais LLM** (Ollama et API distantes) |
 | **Étude des paramètres** | 105 runs à règles (21 configurations × 5 graines) : [docs/analyse_parametres.md](docs/analyse_parametres.md) |
 | **Démos PostgreSQL** | mémoire individuelle, partagée et collective, optimisation, RAG et graphe : [docs/memoire_postgresql.md](docs/memoire_postgresql.md) |
 
@@ -128,6 +128,7 @@ Chaque run est enregistré en entier dans `data/runs/<run_id>.jsonl` (seul le ru
 
 - **Application d'analyse** (`lancer_analyse.bat`) : bilan d'un run, rejeu sur la carte, suivi complet de chaque habitant,
   comparaison de plusieurs runs et effet des paramètres.
+- **Expliquer une scène** : `SCENE=A04,A06` dans `.env`, puis `python tools/expliquer_scene.py data/runs/<run>.jsonl A04` ([docs/scene.md](docs/scene.md)).
 - **Étude des paramètres** : `python tools/etude_parametres.py run`, puis `rapport` (les runs vont dans `data/etude/`, non versionné).
 - **Spark** (`lancer_spark.bat batch`) : analyse distribuée de tous les runs (`data/runs`, `data/etude`), avec des tables
   Parquet et un rapport `data/spark/rapport_spark.md` (indicateurs par configuration, comportements par profil, diffusion
@@ -148,8 +149,8 @@ Principaux résultats de l'étude (agents à règles) :
   (un run réel avec Ollama dure environ 1 h, et les API gratuites ont des quotas).
 - Plusieurs écarts à la fiche sont assumés et réglables : quartier étendu, population de 100, vitesse de crue.
 - Les seuils de danger et de dégâts sont des paramètres de maquette, pas des données réelles.
-- Le RAG et le graphe ont été testés avec le faux LLM (run complet de 100 habitants, dans Docker) ; un run avec les vrais
-  modèles reste à faire avant la soutenance.
+- Le graphe, la mémoire PostgreSQL et le RAG hybride ont tourné ensemble avec de vrais modèles (11 runs complets). La
+  qualité des réponses reste inégale : voir [docs/bilan_problemes.md](docs/bilan_problemes.md).
 - Le banc des embeddings est petit (8 questions, 69 cas, un run) : le poids du sens (0,5) est un premier réglage, pas une optimisation.
 
 ## Documentation
@@ -160,3 +161,8 @@ Principaux résultats de l'étude (agents à règles) :
 - [docs/resultats_baseline_regles.md](docs/resultats_baseline_regles.md) : premiers résultats 100 % règles
 - [docs/memoire_postgresql.md](docs/memoire_postgresql.md) : la mémoire des habitants dans PostgreSQL, et la démo
 - [docs/spark.md](docs/spark.md) : Spark en batch (analyse des runs) et en streaming (flux Kafka)
+- [docs/guide_des_fichiers.md](docs/guide_des_fichiers.md) : le rôle de chaque dossier, fichier et script
+- [docs/scene.md](docs/scene.md) : enregistrer une scène (`SCENE=A04`) et expliquer pourquoi un habitant a pris chaque décision plutôt qu'une autre
+- [docs/bilan_problemes.md](docs/bilan_problemes.md) : problèmes rencontrés, corrections et limites
+- [docs/panorama_technique.md](docs/panorama_technique.md) : architecture, analyse de données, visualisation, IA agentique, déploiement, pipelines, big data
+- [docs/genie_logiciel.md](docs/genie_logiciel.md) : démarche de génie logiciel (tests, CI, qualité, déploiement)

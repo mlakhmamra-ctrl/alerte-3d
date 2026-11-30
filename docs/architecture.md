@@ -191,9 +191,9 @@ Ce n'est pas l'un ou l'autre. Il faut séparer deux choses :
   documents, il appelle le modèle, il vérifie la réponse, il agit, et il recommence. La boucle
   « observer → se souvenir → chercher → décider → agir » est dans `sim/agents.py` (méthodes `think`, `llm_decide`, `apply`).
 
-Donc **on développe un vrai agent**, et Ollama ne sert que de « cerveau » interchangeable, appelé par HTTP. On n'a pas
-besoin d'un framework d'agents (LangChain, CrewAI…) : pour 12 habitants dans un monde simple, une boucle écrite à la
-main est plus lisible, plus facile à défendre à l'oral et plus facile à rejouer.
+Donc **on développe un vrai agent**, et Ollama ne sert que de « cerveau » interchangeable, appelé par HTTP. **LangGraph**
+organise seulement l'ordre des étapes (`sim/graphe.py`). Les étapes elles-mêmes, les règles, les garde-fous et l'appel au
+modèle restent notre code : c'est plus lisible et plus facile à défendre à l'oral.
 
 Ollama en local est le choix par défaut : pas de coût, pas de quota, fonctionne sans Internet le jour de la
 soutenance, et les mesures de coût (E4) sont les vôtres. Une API gratuite compatible OpenAI reste possible
@@ -287,17 +287,17 @@ et le rejeu donne la même scène.
 - Le réseau de contacts de la fiche est orienté (Lina écrit à Salma, mais Salma n'écrit pas à Lina) : il est gardé tel quel.
 
 **Limites honnêtes**
-- **Aucun vrai modèle Ollama n'a été testé** pendant le développement (le téléchargement des modèles était bloqué).
-  Toute la chaîne a été testée avec un faux LLM à heuristiques. Le premier vrai run peut révéler des réponses lentes,
-  ou des JSON à corriger dans le prompt.
-- Le rendu 3D a été vérifié en mode compatibilité (sans carte graphique). Sur un vrai PC, l'eau et les ombres seront
-  plus jolies, mais il faut vérifier la fluidité.
-- Seuls les runs à règles ont des résultats chiffrés. Les comparaisons LLM / règles, grand / petit modèle et
-  sync / async restent à faire.
+- **De vrais modèles ont été utilisés** : Ollama en local et des API distantes. 97 runs contiennent des décisions d'un
+  LLM. Ils ont montré des réponses lentes ou invalides et des actions sans effet : voir
+  [bilan_problemes.md](bilan_problemes.md). Le faux LLM ne sert qu'aux tests.
+- Le rendu 3D fonctionne avec une carte graphique (Vulkan, vidéos enregistrées en 1600 × 900). La fluidité en direct
+  n'a pas été mesurée : pendant un enregistrement, Godot ne tourne pas en temps réel.
+- L'étude des paramètres ne porte que sur des runs à règles. La comparaison LLM / règles est trop petite pour conclure
+  (3 runs LLM et 5 runs à règles par condition). Les comparaisons grand / petit modèle et sync / async restent à faire.
 - L'énergie n'est pas mesurée (E4 la demande « quand elle est mesurable »).
 
 **Suite conseillée**
-1. Lancer un run réel avec Ollama, regarder les justifications dans l'inspecteur, ajuster le prompt si besoin.
+1. Mieux décrire les actions dans le prompt, puis comparer plusieurs graines avec et sans rumeur (nouvelle expérience).
 2. Faire les lots : 5 runs × (règles seules / LLM) × (09:10 / 09:30) × (sync / async), puis `analyse_runs.py`.
 3. Pour B4, choisir une forte variation de `common_context` et raconter les messages qui l'ont précédée (le JSONL les contient).
 4. Lancer `eval_rag.py` avec Ollama pour avoir le score du mode hybride.
