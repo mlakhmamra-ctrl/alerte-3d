@@ -4,7 +4,8 @@ observer -> interpréter -> agir -> communiquer -> mettre à jour la mémoire.
 - Agents LLM : le LLM interprète, justifie et rédige le message ; le code garde la main sur ce qui est possible
   (contacts, temps, déplacements). Si le LLM échoue, l'agent applique ses règles pour ce tour (A4)."""
 import math
-from world import REFUGES, REFUGE_R, BRIDGE, STAIRS, ekey, hm, via_of, speed_factor
+from graphe import GRAPHE
+from world import REFUGES, BRIDGE, STAIRS, ekey, hm, via_of, speed_factor
 STATE_FR = {"home": "chez soi", "preparing": "se prépare", "walking": "en route", "blocked": "bloqué(e)", "arrived": "au refuge", "sheltered": "à l'abri à l'étage", "victim": "victime"}
 
 WALK = 1.2                                   # m/s, vitesse de référence de la fiche
@@ -26,19 +27,21 @@ class Agent:
         s.p = p; s.id, s.name = p["id"], p["name"]; s.kind = p["engine"]; s.model = None; s.rng = rng
         s.x, s.z = float(p["pos"][0]), float(p["pos"][1]); s.home = home_node; s.node = home_node
         s.mem = [(540.0, m, {"souvenir"}) for m in p.get("memory", [])]
-        s.inbox = []; s.seen_msgs = set(); s.sent_keys = set()
+        s.inbox = []; s.pending = []; s.n_pending = 0; s.seen_msgs = set(); s.sent_keys = set(); s.sink = None
         # état mental (fiche) : risque 0-100, confiance 1-5, refuge préféré, certitude
-        s.risk = 0; s.bridge = "inconnu"; s.bridge_cert = 0.0; s.danger = False; s.refuge = "aucun"; s.certainty = 0.0
+        s.risk = 0; s.bridge = "inconnu"; s.bridge_cert = 0.0; s.danger = False; s.refuge = "aucun"
         s.confirm = set(); s.local_obs = False; s.known_blocked = set(); s.water_seen = 0.0
         s.state = "home"; s.t_ready = None; s.t_depart = None; s.t_arrive = None; s.path = []; s.seg = 0; s.via = "aucun"
-        s.wet = 0.0; s.why = "chez soi, ne sait pas encore qu'une crue arrive"; s.last_action = "rester"; s.last_retrieved = []
-        s.dirty = True; s.next_think = 540.0; s.last_think = -1e9; s.thinking = False; s.verify_until = None; s.verify_topic = None
-        s.departed_contacts = set(); s.blocked_since = None; s.going_home = False; s.distress_since = None
+        s.wet = 0.0; s.why = "chez soi, ne sait pas encore qu'une crue arrive"; s.last_retrieved = []
+        s.dirty = True; s.next_think = 540.0; s.last_think = -1e9; s.thinking = False; s.verify_until = None
+        s.departed_contacts = set(); s.going_home = False; s.distress_since = None
         s.inbox_read = []; s.checked = set(); s.known_full = set(); s.bridge_seen = False; s.via_pref = None
         s.family = set(); s.family_called = False; s.pace = None      # family : autres membres du foyer (World) ; pace : allure du groupe familial
 
     # ---------- perception ----------
-    def remember(s, t, text, *tags): s.mem.append((t, text, set(tags))); del s.mem[:-60]
+    def remember(s, t, text, *tags, msg=None):
+        s.mem.append((t, text, set(tags))); del s.mem[:-60]
+        if s.sink: s.sink(s, t, text, tags, msg)                  # copie dans PostgreSQL (World), qui garde tout
 
     def trust_of(s, src, canal=None):
         if src == "mairie": return s.p["trust_off"]
@@ -49,13 +52,18 @@ class Agent:
     def trust_msg(s, m): return s.trust_of(m["src"], m.get("canal"))
 
     # ---------- interprétation à règles (aussi le repli des agents LLM) ----------
-    def rule_risk(s, now, w):
+    def rule_risk_parts(s, now, w):
+        """Les quatre sources du risque perçu (0-100 chacune) : alerte officielle, messages des autres, eau vue, voisins partis."""
         off = max([SEV.get(m["level"], 0) * s.p["trust_off"] / 5 for m in s.inbox_read if m["src"] == "mairie"] or [0])
         msg = max([SEV.get(m["level"], 0) * s.trust_msg(m) / 5 for m in s.inbox_read if m["src"] != "mairie"] or [0])
         obs = 90 if s.water_seen >= .3 else 60 if s.water_seen >= .1 else 35 if s.water_seen >= .03 else 0
         if obs and w.flood.rate(now) >= FAST_RISE: obs = min(100, obs + 20)          # l'eau monte à vue d'œil : c'est plus inquiétant
         soc = min(40, 15 * len(s.departed_contacts)) * s.p["trust_nb"] / 5
-        parts = sorted([off, msg, obs, soc], reverse=True)
+        return {"officiel": off, "messages": msg, "eau_vue": obs, "voisins_partis": soc}
+
+    def rule_risk(s, now, w):
+        """La source la plus forte compte entière, les autres pour 30 % : plusieurs signaux faibles s'additionnent sans tout dominer."""
+        parts = sorted(s.rule_risk_parts(now, w).values(), reverse=True)
         return int(min(100, parts[0] + .3 * sum(parts[1:])))
 
     def rule_bridge_belief(s):
@@ -69,16 +77,18 @@ class Agent:
                 if best is None or m["t_deliver"] >= best[1]: best = (b, m["t_deliver"], tr)
         return (best[0], min(1.0, best[2] / 5)) if best else (s.bridge, s.bridge_cert)
 
-    def ready_to_leave(s):
-        if s.risk < s.p["threshold"]: return False
+    def ready_to_leave(s, risk=None):
+        if (s.risk if risk is None else risk) < s.p["threshold"]: return False
         if len(s.confirm) < s.p["needs_conf"]: return False
         if s.p["local_obs"] and not (s.local_obs or any(m.get("verified") or m["src"] == "mairie" and SEV.get(m["level"], 0) >= 90 for m in s.inbox_read)): return False
         return True
 
-    def choose_refuge_and_route(s, w, refuge=None, via=None):
-        """Choisit refuge et chemin d'après ce que l'agent CROIT (pont, rues inondées qu'il connaît), pas d'après la vérité."""
+    def choose_refuge_and_route(s, w, refuge=None, via=None, bridge=None):
+        """Choisit refuge et chemin d'après ce que l'agent CROIT (pont, rues inondées qu'il connaît), pas d'après la vérité.
+        bridge : croyance sur le pont à utiliser à la place de la sienne (explication de scène, sans rien modifier)."""
+        bridge = s.bridge if bridge is None else bridge
         blocked = set(s.known_blocked)
-        if s.bridge == "ferme": blocked.add(ekey(*BRIDGE))
+        if bridge == "ferme": blocked.add(ekey(*BRIDGE))
         if via == "passage_hauteurs": blocked.add(ekey(*BRIDGE))
         if via == "pont_central": blocked.add(ekey(*STAIRS))
         avoid = s.p["no_stairs"]
@@ -86,11 +96,11 @@ class Agent:
         if s.water_seen >= .2: prefs += sorted(REFUGES, key=lambda r: w.streets.path(s.node, REFUGES[r]["node"], blocked, avoid)[1])
         prefs += [s.p.get("zone", "gymnase"), "gymnase", "ecole"]      # refuge désigné par la mairie (le gymnase pour les habitants de la fiche)
         prefs += sorted(REFUGES, key=lambda r: w.streets.path(s.node, REFUGES[r]["node"], blocked, avoid)[1])   # puis les autres, du plus proche au plus loin
-        if s.p["knows_detour"] and s.bridge != "ouvert" and via is None: blocked.add(ekey(*BRIDGE))
+        if s.p["knows_detour"] and bridge != "ouvert" and via is None: blocked.add(ekey(*BRIDGE))
         for r in dict.fromkeys(prefs):
             if r in s.known_full: continue
             p, d = w.streets.path(s.node, REFUGES[r]["node"], blocked, avoid)
-            if p is None and s.p["knows_detour"]: p, d = w.streets.path(s.node, REFUGES[r]["node"], set(s.known_blocked) | ({ekey(*BRIDGE)} if s.bridge == "ferme" else set()), avoid)
+            if p is None and s.p["knows_detour"]: p, d = w.streets.path(s.node, REFUGES[r]["node"], set(s.known_blocked) | ({ekey(*BRIDGE)} if bridge == "ferme" else set()), avoid)
             if p: return r, p
         return None, None
 
@@ -115,6 +125,61 @@ class Agent:
             return dict(action="rester", justification=f"règle : risque {s.risk}/seuil {s.p['threshold']} — {miss}", message="")
         return dict(action="rester", justification=s.why, message="")
 
+    # ---------- enregistrement de scène (SCENE=A04,A06) : pourquoi cette décision et pas une autre ----------
+    def rule_explain(s, w, now):
+        """Refait le raisonnement des règles à cet instant SANS RIEN MODIFIER : sources du risque, conditions de départ
+        une à une, action que les règles choisiraient, et pour chaque autre action la raison pour laquelle elle est écartée.
+        Pour un agent LLM, c'est le contrefactuel : « ce qu'aurait fait un habitant à règles avec le même profil »."""
+        parts = s.rule_risk_parts(now, w); risk = s.rule_risk(now, w)
+        bridge, _ = s.rule_bridge_belief()
+        p = s.p; nconf = len(s.confirm)
+        obs_ok = bool(s.local_obs or any(m.get("verified") or m["src"] == "mairie" and SEV.get(m["level"], 0) >= 90 for m in s.inbox_read))
+        conds = [dict(test="risque perçu ≥ seuil", valeur=risk, seuil=p["threshold"], ok=risk >= p["threshold"]),
+                 dict(test="confirmations de sources différentes", valeur=nconf, seuil=p["needs_conf"], ok=nconf >= p["needs_conf"], sources=sorted(s.confirm))]
+        if p["local_obs"]: conds.append(dict(test="a vu l'eau lui-même, ou ordre d'évacuation officiel / info vérifiée", valeur=obs_ok, seuil=True, ok=obs_ok))
+        pret = s.ready_to_leave(risk)
+        unver = [m for m in s.inbox_read if m["claims"].get("bridge") and m["src"] != "mairie" and not m.get("verified") and m["id"] not in s.checked]
+        peut_verifier = bool(p["verifier"] and unver and s.state in ("home", "preparing") and s.verify_until is None)
+        r, path = s.choose_refuge_and_route(w, bridge=bridge)
+        dep = "preparer_depart" if p["prep"] > 0 else "partir"
+        if peut_verifier: choix = "verifier"
+        elif s.state == "home" and pret: choix = dep
+        else: choix = "rester"
+        manque = [c["test"] for c in conds if not c["ok"]]
+        etat = STATE_FR.get(s.state, s.state)
+        ecartees = {}
+        if choix != "verifier":
+            ecartees["verifier"] = ("son profil ne vérifie pas les informations" if not p["verifier"] else "aucun message non officiel sur le pont à vérifier" if not unver
+                                    else "déjà en train de vérifier" if s.verify_until is not None else f"impossible dans l'état « {etat} »")
+        for a in ("preparer_depart", "partir"):
+            if a == choix: continue
+            if s.state == "preparing": ecartees[a] = f"déjà en préparation : il part tout seul dès qu'il est prêt, vers {hm(s.t_ready)} (avec son foyer)"
+            elif s.state != "home": ecartees[a] = f"déjà « {etat} »"
+            elif choix == "verifier": ecartees[a] = "il vérifie d'abord l'information sur le pont (la vérification passe avant le départ)"
+            elif manque: ecartees[a] = "condition non remplie : " + " ; ".join(manque)
+            else: ecartees[a] = f"son profil prépare d'abord ses affaires ({p['prep']} min)" if a == "partir" else "son profil part sans préparation"
+        if choix != "rester": ecartees["rester"] = "toutes les conditions de départ sont remplies" if choix == dep else "il y a une information à vérifier d'abord"
+        ecartees["relayer"] = f"pas un choix chez un agent à règles : il relaie chaque message fiable avec une probabilité de {p['relay']:g} (profil)"
+        ecartees["changer_itineraire"] = "seulement en route ou bloqué" if s.state not in ("walking", "blocked") else "seulement quand il découvre un obstacle (pont fermé, rue inondée)"
+        ecartees["corriger"] = "un agent à règles ne rédige pas de correction"
+        dom = max(parts, key=parts.get)
+        return dict(action=choix, risque=risk, sources_risque={k: round(v, 1) for k, v in parts.items()}, source_dominante=dom if parts[dom] > 0 else None,
+                    conditions=conds, pret_a_partir=pret, croyance_pont=bridge, refuge=r, via_prevu=via_of(path) if path else None, ecartees=ecartees,
+                    profil=dict(seuil=p["threshold"], confirmations=p["needs_conf"], obs_locale=p["local_obs"], verifie=p["verifier"], preparation=p["prep"],
+                                confiance_mairie=p["trust_off"], confiance_voisins=p["trust_nb"], relais=p["relay"], connait_detour=p["knows_detour"]))
+
+    def scene_snapshot(s, w, now):
+        """Ce que l'habitant sait au moment de décider (rien de plus récent) : son état, l'eau, ses messages, sa famille."""
+        rate = w.flood.rate(now) if s.water_seen > 0 else 0
+        return dict(etat=s.state, eau_vue_cm=int(s.water_seen * 100), montee_cm_min=round(rate, 2), reseau=w.network_up,
+                    croyance_avant=dict(pont=s.bridge, refuge=s.refuge, danger=s.danger, risque=s.risk),
+                    messages=[dict(id=m["id"], heure=hm(m["t_deliver"]), de=who(m["src"], w.agents), origine=who(m["origin"], w.agents), canal=m.get("canal"),
+                                   texte=m["text"], affirme={k: v for k, v in m["claims"].items() if v}, confiance=s.trust_msg(m), verifie=bool(m.get("verified")))
+                              for m in s.inbox_read[-8:]],
+                    n_messages=len(s.inbox_read), famille={c: STATE_FR.get(w.agents[c].state, w.agents[c].state) for c in sorted(s.family)},
+                    contacts_partis=sorted(s.departed_contacts), rues_connues_coupees=len(s.known_blocked),
+                    souvenirs=[f"{x}" for t, x, _ in s.mem[-4:]], regles=s.rule_explain(w, now))
+
     # ---------- LLM ----------
     def system_prompt(s, w):
         p = s.p
@@ -127,7 +192,8 @@ class Agent:
                 f"Tu parles comme une vraie personne du quartier, en français, jamais comme un assistant. Tu ne sais que ce que tu as vu, lu ou entendu. "
                 f"Réponds uniquement en JSON.")
 
-    def schema(s, contacts):
+    @staticmethod
+    def schema():
         return {"type": "object", "properties": {
             "croyance": {"type": "object", "properties": {"pont_central": {"type": "string", "enum": ["ouvert", "ferme", "inconnu"]},
                                                           "refuge": {"type": "string", "enum": [*REFUGES, "aucun"]},
@@ -138,9 +204,8 @@ class Agent:
             "justification": {"type": "string"}, "message": {"type": "string"}},
             "required": ["croyance", "risque", "action", "itineraire", "justification", "message"]}
 
-    async def llm_decide(s, w, now, retrieve):
-        focus = "pont central fermé ouvert rumeur vérifier" if any(m["claims"].get("bridge") for m in s.inbox_read[-3:]) else "crue évacuation refuge itinéraire"
-        r = await retrieve(s, focus)
+    async def llm_decide(s, w, now, r):
+        """r : ce que le RAG a retrouvé (nœud se_souvenir du graphe). Renvoie la décision validée, ou None (secours : règles)."""
         msgs = "\n".join(f"- {hm(m['t_deliver'])}, de {who(m['src'], w.agents)} {CANAL_FR.get(m.get('canal'), '')}" + (f" (relayé, source d'origine : {who(m['origin'], w.agents)})" if m["origin"] != m["src"] else "")
                          + f" : « {m['text']} »" + (" [vérifié]" if m.get("verified") else "") for m in s.inbox_read[-6:]) or "- (aucun)"
         here = f"{int(s.water_seen * 100)} cm d'eau devant chez toi" if s.water_seen >= .05 else "de l'eau visible dans la rue" if s.water_seen > 0 else "pas d'eau visible près de toi"
@@ -154,13 +219,15 @@ class Agent:
         user = (f"Il est {hm(now)}. Tu es {state}. Observation : {here}.\n"
                 f"Ce que tu crois : pont central {s.bridge}, refuge visé {s.refuge}, danger imminent {'oui' if s.danger else 'non'}.\n"
                 f"Messages reçus (les plus récents) :\n{msgs}\n"
-                f"Ta famille sous ton toit : {fam}.\nTes contacts directs : {contacts}.\nCe que tu retrouves (documents du quartier et souvenirs) :\n" + "\n".join("- " + x for x in r["strings"]) + "\n"
-                f"Refuges : " + ", ".join(f"{R['name']} ({k}, rive {R['bank']}, {R['cap']} places{', ' + R['note'] if R['note'] else ''})" for k, R in REFUGES.items()) + ".\n"
-                f"Actions : rester, preparer_depart, partir, changer_itineraire, relayer (transmettre à tes contacts), verifier (appeler le poste municipal, 3 min), corriger (signaler une erreur à tes contacts).\n"
-                f"Réponds : croyance (pont_central, refuge, danger_imminent), risque (0-100), action, itineraire, justification (15 mots au plus, en citant ce qui t'a convaincu), "
-                f"message (ce que tu écris à tes contacts, une phrase courte avec la source et l'heure, ou \"\" si tu n'écris pas).")
-        o = await w.llm.ask(s, s.kind, s.system_prompt(w), user, s.schema(s.p["contacts"]))
-        if o is None: return None, r
+                f"Ta famille sous ton toit : {fam}.\nTes contacts directs : {contacts}.\nCe que tu retrouves (documents du quartier, souvenirs, ce que dit le groupe du quartier) :\n" + "\n".join("- " + x for x in r["strings"]) + "\n"
+                "Refuges : " + ", ".join(f"{R['name']} ({k}, rive {R['bank']}, {R['cap']} places{', ' + R['note'] if R['note'] else ''})" for k, R in REFUGES.items()) + ".\n"
+                "Actions : rester, preparer_depart, partir, changer_itineraire, relayer (transmettre à tes contacts), verifier (appeler le poste municipal, 3 min), corriger (signaler une erreur à tes contacts).\n"
+                "Réponds : croyance (pont_central, refuge, danger_imminent), risque (0-100), action, itineraire, justification (15 mots au plus, en citant ce qui t'a convaincu), "
+                "message (ce que tu écris à tes contacts, une phrase courte avec la source et l'heure, ou \"\" si tu n'écris pas).")
+        s.last_prompt = (s.system_prompt(w), user) if s.id in w.scene else None    # gardés pour l'enregistrement de scène
+        o = await w.llm.ask(s, s.kind, s.system_prompt(w), user, s.schema())
+        if s.last_prompt: s.last_raw = {k: v for k, v in o.items() if not k.startswith("_")} if isinstance(o, dict) else None
+        if o is None: return None
         try:
             c = o["croyance"]; act = o["action"]
             assert act in ACTIONS and c["pont_central"] in ("ouvert", "ferme", "inconnu") and (c["refuge"] in REFUGES or c["refuge"] == "aucun")
@@ -169,39 +236,31 @@ class Agent:
                        via=o.get("itineraire") if o.get("itineraire") in ("pont_central", "passage_hauteurs") else None, latency_ms=o.get("_latency_ms"),
                        model=o.get("_model"), api=o.get("_api"))
         except Exception as ex:
-            await w.incident(s, "invalid_output", f"{ex!r} {str(o)[:100]}"); return None, r
+            await w.incident(s, "invalid_output", f"{ex!r} {str(o)[:100]}"); return None
         if out["bridge"] != "inconnu" and not any(m["claims"].get("bridge") for m in s.inbox_read) and not s.bridge_seen:
             await w.incident(s, "unsupported_belief", f"croit le pont {out['bridge']} sans aucune information reçue")   # C6/Q5 : croyance sans source
-        return out, r
+        return out
 
     # ---------- un tour de réflexion ----------
     async def think(s, w, retrieve):
-        now = w.clock.now(); t_info = now
-        s.inbox_read = [m for m in s.inbox if m["t_deliver"] <= now]
-        for m in s.inbox_read:
-            if m["t_deliver"] > t_info: w.stats.viol += 1           # C6 : jamais un message utilisé avant d'être remis
-        s.dirty = False; s.next_think = now + w.think_every; s.last_think = now
-        if s.state in ("arrived", "sheltered", "victim") or (s.state == "walking" and s.kind != "rule"): return     # en marche, un agent LLM ne délibère pas (sobriété)
-        if s.state == "blocked":                                     # réessaie un autre chemin avec ce qu'il sait maintenant
-            await s.reroute(w, now, None, "cherche un autre chemin")
-            if s.state == "blocked": return
-        decided_by, r, d = "rule", None, None
-        if s.kind != "rule" and s.state not in ("walking",):
-            s.thinking = True
-            try: d, r = await s.llm_decide(w, t_info, retrieve)
-            finally: s.thinking = False
-            if d: decided_by = s.kind
-        if d is None:
-            d = await s.rule_decide(w, w.clock.now())
-        else:
-            s.risk = max(0, min(100, d["risk"]))
-            if d["bridge"] != s.bridge: s.bridge, s.bridge_cert = d["bridge"], .7
-            s.danger = d["danger"]
-            if d["refuge"] != "aucun": s.refuge = d["refuge"]
+        """Un tour de réflexion = un passage dans le graphe LangGraph de sim/graphe.py (observer, se souvenir, décider, agir)."""
+        try: await GRAPHE.ainvoke({"agent": s, "monde": w, "chercher": retrieve, "chemin": []})
+        finally: s.thinking = False
+
+    async def conclude(s, w, d, decided_by, r, t_info, chemin, scene=None):
+        """Nœud agir du graphe : trace la décision (agent.think, avec le chemin suivi), publie les croyances, applique l'action.
+        scene : photo prise avant la décision (habitant suivi par SCENE) ; on y ajoute le prompt et la réponse brute du LLM."""
         now2 = w.clock.now()
-        s.why = d["justification"] or s.why; s.last_action = d["action"]; s.last_retrieved = r["strings"] if r else []
+        s.why = d["justification"] or s.why; s.last_retrieved = r["strings"] if r else []
+        extra = {}
+        if scene is not None:
+            if s.kind != "rule" and getattr(s, "last_prompt", None):
+                scene["llm"] = dict(systeme=s.last_prompt[0], prompt=s.last_prompt[1], reponse=getattr(s, "last_raw", None), valide=decided_by != "rule")
+                s.last_prompt = None
+            extra["scene"] = scene
         await w.emit("agent.think", s.id, action=d["action"], why=s.why, decider=decided_by, model=d.get("model") if decided_by != "rule" else None, api=d.get("api"),
-                     t_info=round(t_info, 2), risk=s.risk, latency_ms=d.get("latency_ms"), retrieved=s.last_retrieved, retrieved_meta=r["meta"] if r else [], query=r["query"] if r else "")
+                     t_info=round(t_info, 2), risk=s.risk, latency_ms=d.get("latency_ms"), retrieved=s.last_retrieved, retrieved_meta=r["meta"] if r else [], query=r["query"] if r else "",
+                     memoire=r.get("source") if r else None, chemin=chemin, **extra)
         await s.publish_belief(w)
         await s.apply(w, d, now2)
 
@@ -231,7 +290,6 @@ class Agent:
                     if (m["src"] == "mairie" or s.trust_msg(m) >= 3) and s.rng.random() < s.p["relay"]:
                         keep = s.rng.random() > (.3 if s.p["relay"] > .7 else .1)        # la source se perd parfois en route
                         await w.send(s, m["text"], m["claims"], "relais", origin=m["origin"] if keep else s.id, hops=m["hops"] + 1, parent=m["id"])
-            if a == "corriger" and s.kind == "rule": pass
         elif msg:
             kind = {"relayer": "relais", "corriger": "correction"}.get(a, "message")
             claims = {"bridge": s.bridge if s.bridge != "inconnu" else None, "danger": s.danger, "refuge": s.refuge if s.refuge != "aucun" else None,
@@ -267,7 +325,6 @@ class Agent:
             s.state = "sheltered"
             s.remember(now, f"{hm(now)} — aucun chemin sûr ({reason}), ni pour rentrer : je monte dans le bâtiment le plus proche", "abri")
             await w.emit("agent.shelter", s.id, reason=f"{reason} : bâtiment le plus proche"); return
-        if s.state != "blocked": s.blocked_since = now
         s.state = "blocked"; await w.emit("agent.blocked", s.id, reason=reason, at=s.node)
 
     async def depart(s, w, now, via=None):
@@ -322,7 +379,6 @@ class Agent:
                 await s.reroute(w, now, None, "rue inondée"); continue
             v = WALK * (s.pace or s.p["mob"]) * speed_factor(w.flood.depth(s.x, s.z, now))   # en famille : à l'allure du plus lent
             if v <= 0:
-                if s.state != "blocked": s.blocked_since = now
                 s.state = "blocked"; await w.emit("agent.blocked", s.id, reason="eau trop haute ici", at=s.node); return
             d = math.hypot(bx - s.x, bz - s.z)
             if v * left >= d:

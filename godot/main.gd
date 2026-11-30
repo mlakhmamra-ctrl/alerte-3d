@@ -39,6 +39,12 @@ var fpv_look := Vector2.ZERO        # regard libre en vue subjective (clic droit
 var fpv_hidden := ""                # habitant dont on masque le corps (la caméra est dans sa tête)
 var fpv_panel: PanelContainer
 var fpv_lbl := RichTextLabel.new()
+var suivi := ""                     # --suivre=A04 : on suit un seul habitant, et on n'affiche que ce qu'il voit et sait
+var why_panel: PanelContainer       # pourquoi cette décision et pas une autre (événement « explication », tools/suivi.py)
+var why_lbl := RichTextLabel.new()
+var why_fs := 13                    # taille du texte : réduite si l'explication dépasse l'écran
+var why_attente := 0                # images à attendre (mise en page) avant de mesurer de nouveau
+var why_sel := ""                   # vue générale expliquée : habitant choisi par l'explication (sa fiche reste fermée)
 var crue_rate := 0.0
 var network_up := true
 var cine := false
@@ -61,6 +67,7 @@ var replay := false
 var paused := false
 var tick_dt := 1.0
 var last_tick_ms := 0
+var film_ms := 0.0      # horloge du film (--film=1) : temps des images, pas celui du PC
 var refuge_names := {}
 var rain: CPUParticles3D
 var rain_mat: StandardMaterial3D
@@ -126,6 +133,9 @@ func _ready() -> void:
 		var kv := arg.trim_prefix("--").split("=")
 		if kv.size() == 2:
 			shot[kv[0]] = kv[1]
+	if shot.has("suivre"):
+		suivi = shot["suivre"]
+		show_cells = false                           # la grille de l'eau est une information de l'observateur
 	if shot.has("cam"):
 		var c: PackedStringArray = str(shot["cam"]).split(",")
 		focus = Vector3(float(c[0]), float(c[1]), float(c[2]))
@@ -224,6 +234,13 @@ func _rt(r: RichTextLabel, fs := 15) -> void:
 	r.add_theme_font_size_override("bold_font_size", fs)
 	r.add_theme_font_size_override("italics_font_size", fs)
 	r.mouse_filter = Control.MOUSE_FILTER_IGNORE
+
+func _why_taille(fs: int) -> void:
+	why_fs = fs
+	why_attente = 3
+	for n in ["normal_font_size", "bold_font_size", "italics_font_size"]:
+		why_lbl.add_theme_font_size_override(n, fs)
+	why_panel.size.y = 0
 
 func _ui() -> void:
 	add_child(ui)
@@ -334,6 +351,11 @@ func _ui() -> void:
 	fpv_lbl.custom_minimum_size = Vector2(496, 0)
 	fpv_panel.add_child(fpv_lbl)
 	fpv_panel.visible = false
+	why_panel = _panel(Vector2(1010, 14), Vector2(576, 0), 0.88)
+	_rt(why_lbl, 13)
+	why_lbl.custom_minimum_size = Vector2(552, 0)
+	why_panel.add_child(why_lbl)
+	why_panel.visible = false
 	waiting.text = "En attente de la simulation…\nLancez « docker compose up » puis patientez (téléchargement des modèles au premier lancement)."
 	waiting.add_theme_font_size_override("font_size", 20)
 	waiting.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -428,6 +450,9 @@ func _process(delta: float) -> void:
 	ws.poll()
 	var st := ws.get_ready_state()
 	if st == WebSocketPeer.STATE_OPEN:
+		if shot.has("film"):                         # film (tools/rejouer_3d.py --film) : chaque image fait avancer le rejeu
+			film_ms += delta * 1000.0
+			ws.send_text('{"type":"image"}')
 		var n := 0
 		while ws.get_available_packet_count() > 0 and n < 400:
 			_handle(ws.get_packet().get_string_from_utf8())
@@ -448,6 +473,8 @@ func _process(delta: float) -> void:
 	if shot.has("select") and agents.has(shot["select"]):
 		sel = shot["select"]
 		fpv = shot.has("fpv")
+	if suivi != "" and agents.has(suivi):
+		sel = suivi                                  # Tab, clic ou Échap ne changent pas l'habitant suivi (V : voir la scène de l'extérieur)
 	_animate(delta)
 	_camera(delta)
 	_hud()
@@ -465,7 +492,7 @@ func _handle(txt: String) -> void:
 	match ty:
 		"run.start": _start(d)
 		"world.tick":
-			var now := Time.get_ticks_msec()
+			var now := int(film_ms) if shot.has("film") else Time.get_ticks_msec()
 			if last_tick_ms > 0:
 				tick_dt = clamp((now - last_tick_ms) / 1000.0, 0.15, 3.0)
 			last_tick_ms = now
@@ -522,7 +549,7 @@ func _handle(txt: String) -> void:
 		"agent.reroute":
 			_log(a, "[color=#ff9f1c]demi-tour[/color] (%s) → %s" % [d["reason"], refuge_names.get(d.get("refuge", ""), "?")])
 		"agent.blocked": _log(a, "[color=#ff4d5e]bloqué[/color] : %s" % d["reason"])
-		"agent.shelter": _log(a, "[color=#9b8cff]à l'abri chez soi, à l'étage[/color] : %s" % d["reason"])
+		"agent.shelter": _log(a, "[color=#9b8cff]à l'abri hors refuge[/color] : %s" % d["reason"])
 		"agent.distress": _log(a, "[color=#ff4d5e][b]en danger[/b][/color] : %s" % d["reason"])
 		"agent.distress_end": _log(a, "[color=#3ddc84]n'est plus en danger[/color]")
 		"agent.victim":
@@ -549,6 +576,13 @@ func _handle(txt: String) -> void:
 		"run.speed":
 			run_info["time_scale"] = d["scale"]
 			_banner("[color=#53d6ff]Vitesse ×%s[/color] : 1 s réelle = %s s simulées" % [str(d["scale"]), str(d["scale"])])
+		"explication":
+			why_lbl.text = d["texte"]
+			_why_taille(13)
+			if d.get("general", false):                  # vue générale expliquée : montre l'habitant dont on parle
+				why_sel = str(ev.get("agent", "")) if d["texte"] != "" else ""
+				sel = why_sel
+		"film.fin": get_tree().quit()                 # fermeture normale : Godot termine le fichier vidéo
 		"run.paused": paused = true
 		"run.resumed": paused = false
 		"command.ack":
@@ -604,6 +638,11 @@ func _start(d: Dictionary) -> void:
 		agents[info["id"]] = v
 		ainfo[info["id"]] = info
 		journal[info["id"]] = []
+	if suivi != "" and agents.has(suivi):
+		sel = suivi
+		fpv = true
+		fpv_look = Vector2.ZERO
+	why_lbl.text = ""
 	_banner("[b]Nouveau run[/b] %s · scénario %s · mode %s · %d habitants (%s pensent avec un LLM)%s" % [str(d.get("seed", "")), d["scenario"], d["mode"], d["n_agents"], ", ".join(d.get("llm_agents", [])), "  [color=#ffd23f]REJEU (aucun appel LLM)[/color]" if replay else ""])
 
 func _log(a, s: String) -> void:
@@ -623,7 +662,7 @@ func _say(a: String, d: Dictionary) -> void:
 			pulses.append({"from": agents[a], "to": agents[r], "t": 0.0, "dur": 0.7 if via.get(r, "") == "face_a_face" else 1.4, "col": col})
 		_log(r, "[color=#53d6ff]reçoit[/color] de %s (%s) : « %s »" % [_name(a), CANAL_FR.get(via.get(r, ""), "?"), d["text"]])
 	_log(a, "[color=#53d6ff]écrit[/color] à %s : « %s »" % [", ".join(to), d["text"]])
-	if agents.has(a):
+	if agents.has(a) and (suivi == "" or a == suivi or via.get(suivi, "") == "face_a_face"):   # suivi : seulement ce qu'il entend
 		for v in agents.values():
 			v.bubble.visible = false
 			v.bubble_t = 0.0
@@ -706,6 +745,8 @@ func _draw_fx() -> void:
 		fx_inst.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		add_child(fx_inst)
 	fx_mesh.clear_surfaces()
+	if suivi != "":                                   # suivi : les messages des autres ne sont pas visibles pour lui
+		return
 	if pulses.is_empty() and waves.is_empty() and (sel == "" or not agents.has(sel) or fpv):
 		return
 	fx_mesh.surface_begin(Mesh.PRIMITIVE_LINES)
@@ -837,6 +878,8 @@ func _camera(delta: float) -> void:
 		if agents.has(hid):
 			agents[hid].visible = false
 		fpv_hidden = hid
+	if fpv:
+		agents[sel].visible = false                   # agent_view.tick() le rend visible à chaque image
 	if fpv:                                           # caméra dans la tête de l'habitant, en temps réel, dans le sens de sa marche
 		var v = agents[sel]
 		var a: float = v.rotation.y + fpv_look.x
@@ -881,20 +924,33 @@ func _bar(x: float, w := 16) -> String:
 	var n := int(round(clamp(x, 0.0, 1.0) * w))
 	return "█".repeat(n) + "░".repeat(w - n)
 
+func _bord_droit() -> float:
+	return why_panel.position.x if why_panel.visible else right_panel.position.x
+
 func _hud() -> void:
 	var vs := get_viewport().get_visible_rect().size
 	left_panel.size.y = vs.y - 28
 	right_panel.position.x = vs.x - right_panel.size.x - 12
-	title_panel.position.x = (324 + right_panel.position.x - title_panel.size.x) * 0.5
+	why_panel.visible = why_lbl.text != ""
+	if why_attente > 0:
+		why_attente -= 1
+	elif why_panel.visible and why_fs > 9 and why_panel.position.y + why_panel.size.y > vs.y - 8.0:
+		_why_taille(why_fs - 1)
+	why_panel.position.x = vs.x - why_panel.size.x - 14.0
+	title_panel.position.x = (324 + _bord_droit() - title_panel.size.x) * 0.5
 	feed_panel.position.y = vs.y - feed_panel.size.y - 14
-	feed_panel.visible = not feed.is_empty() and not fpv          # vue subjective : la fiche de l'habitant prend sa place
+	for p in [left_panel, right_panel, title_panel]:  # suivi d'un habitant : pas d'informations que lui n'a pas
+		p.visible = suivi == ""
+	if why_panel.visible:                             # l'explication prend la place de la colonne de droite
+		right_panel.visible = false
+	feed_panel.visible = suivi == "" and not feed.is_empty() and not fpv          # vue subjective : la fiche de l'habitant prend sa place
 	vis.queue_redraw()
 	var cnt := {}
 	for v in agents.values():
 		cnt[v.state] = cnt.get(v.state, 0) + 1
 		if v.distress:
 			cnt["distress"] = cnt.get("distress", 0) + 1
-	title_lbl.text = "[b]CRUE À RIVE-CLAIRE[/b]  [color=#8899aa]%s · scénario %s[/color]\n[color=#3ddc84]%d à l'abri[/color] · [color=#f4f1e8]%d en route[/color] · [color=#f2b134]%d se préparent[/color] · [color=#e5484d]%d bloqué(s)[/color] · [color=#9b8cff]%d à l'étage chez soi[/color] · [color=#8fa3b8]%d chez soi[/color] · [color=#ff4d5e]%d en danger[/color] · [color=#c8323a]%d victime(s)[/color]" % [
+	title_lbl.text = "[b]CRUE À RIVE-CLAIRE[/b]  [color=#8899aa]%s · scénario %s[/color]\n[color=#3ddc84]%d à l'abri[/color] · [color=#f4f1e8]%d en route[/color] · [color=#f2b134]%d se préparent[/color] · [color=#e5484d]%d bloqué(s)[/color] · [color=#9b8cff]%d à l'abri hors refuge[/color] · [color=#8fa3b8]%d chez soi[/color] · [color=#ff4d5e]%d en danger[/color] · [color=#c8323a]%d victime(s)[/color]" % [
 		_hm(t_sim), run_info.get("scenario", "?"), cnt.get("arrived", 0), cnt.get("walking", 0), cnt.get("preparing", 0), cnt.get("blocked", 0), cnt.get("sheltered", 0), cnt.get("home", 0), cnt.get("distress", 0), cnt.get("victim", 0)]
 	for id in cards:                                  # fiches des habitants, mises à jour en continu
 		var v = agents.get(id)
@@ -949,9 +1005,11 @@ func _hud() -> void:
 		if not metrics.is_empty():
 			s += "[b]Coût[/b]  %d appels LLM · %d+%d tokens · %d incidents · latence moy. %d ms" % [metrics.get("calls_total", 0), metrics.get("tokens_in", 0), metrics.get("tokens_out", 0), metrics.get("incidents", 0), metrics.get("avg_latency_ms", 0)]
 		ind_lbl.text = s
-	insp_panel.visible = sel != "" and ainfo.has(sel) and not fpv
-	fpv_panel.visible = fpv and ainfo.has(sel)
-	if fpv_panel.visible:
+	insp_panel.visible = suivi == "" and sel != "" and ainfo.has(sel) and not fpv and not (why_panel.visible and sel == why_sel)
+	fpv_panel.visible = (fpv or suivi != "") and ainfo.has(sel)
+	if fpv_panel.visible and suivi != "":
+		_suivi_hud(vs)
+	elif fpv_panel.visible:
 		_fpv_hud(vs)
 	if sel != "" and ainfo.has(sel) and not fpv:
 		var i: Dictionary = ainfo[sel]
@@ -983,6 +1041,23 @@ func _hud() -> void:
 			s += x + "\n"
 		insp.text = s
 
+func _suivi_hud(vs: Vector2) -> void:            # suivi : ce que l'habitant vit et croit (pas la vérité du monde)
+	var i: Dictionary = ainfo[sel]
+	var v = agents[sel]
+	var b: Dictionary = beliefs.get(sel, {})
+	fpv_panel.size.y = 0
+	fpv_panel.position = Vector2(14.0, vs.y - fpv_panel.size.y - 14.0)
+	var st: Color = AgentView.STATE_COL.get(v.state, Color.WHITE)
+	var s := "[b]%s par les yeux de %s[/b]  [color=#8899aa]%s[/color]\n" % [_hm(t_sim), i.get("name", ""), "règles" if i["kind"] == "rule" else str(i.get("model", "LLM"))]
+	s += "[color=#%s]%s[/color] · %d cm d'eau à ses pieds · risque perçu %d/100\n" % [st.to_html(false), AgentView.STATE_FR.get(v.state, v.state), int(v.depth * 100), b.get("risk", 0)]
+	if not b.is_empty():
+		s += "Il croit : pont %s · refuge %s · danger %s\n" % [b["bridge"], refuge_names.get(b["refuge"], b["refuge"]), "oui" if b["danger"] else "non"]
+	if shot.has("film"):                              # film : pas d'aide sur les touches
+		fpv_lbl.text = s.strip_edges()
+		return
+	s += "[color=#ffd23f][b]PAUSE · Espace : continuer[/b][/color]" if paused else "[color=#8899aa]Espace : pause · clic droit + glisser : regarder autour · V : vue extérieure[/color]"
+	fpv_lbl.text = s
+
 func _fpv_hud(vs: Vector2) -> void:              # vue subjective : ce que l'habitant voit et sait, en temps réel
 	var i: Dictionary = ainfo[sel]
 	var v = agents[sel]
@@ -1009,6 +1084,8 @@ func _draw_vis() -> void:
 	var vs := vis.size
 	var now := Time.get_ticks_msec() / 1000.0
 	var pulse := 0.5 + 0.5 * sin(now * 4.0)
+	if suivi != "" and started:                       # suivi : ni horloge avec les événements à venir, ni niveau d'eau général
+		return
 	# horloge simulée : barre fine en haut de l'écran, du bleu (calme) au rouge (crue forte)
 	var t0: float = run_info.get("t_start", 540.0)
 	var u: float = clamp((t_sim - t0) / max(1.0, t_end - t0), 0.0, 1.0)
@@ -1021,7 +1098,7 @@ func _draw_vis() -> void:
 	# liaison avec la simulation : point vert (en direct), orange (connecté, en attente), gris (déconnecté)
 	var live := ws.get_ready_state() == WebSocketPeer.STATE_OPEN
 	var cc := Color("3ddc84") if live and started else (Color("f2b134") if live else Color("8a8f98"))
-	var rx: float = right_panel.position.x - 14 if show_text else vs.x    # bord droit de la scène (avant la colonne de droite)
+	var rx: float = _bord_droit() - 14 if show_text else vs.x    # bord droit de la scène (avant la colonne de droite)
 	vis.draw_circle(Vector2(rx - 22, 26), 7.0 + (pulse * 2.0 if not started else 0.0), cc)
 	if replay:                                        # rejeu : anneau autour du point
 		vis.draw_arc(Vector2(rx - 22, 26), 12, 0, TAU, 32, Color(1, 1, 1, 0.8), 2.0)

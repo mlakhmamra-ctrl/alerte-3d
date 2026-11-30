@@ -31,7 +31,7 @@ Les champs en **gras** sont obligatoires (vérifiés par la passerelle). Les aut
 
 | type | quand | data |
 |---|---|---|
-| `run.start` | début du run | **n_agents**, **agents** (profils, positions, contacts, moteur), **refuges**, **streets** (nœuds et arêtes), **heightmap**, **map** ; mode, scenario, seed, time_scale, t_start, t_end, update_at, rumor_at, bridge_close_at, models, llm_agents, apis (API LLM), crue (type, débordement, pic, montée max), crues, panne_reseau, canaux, families (foyers), custom (réglages de l'interface de gestion actifs). Chaque agent porte aussi famille, family, dependants, canaux et ses paramètres de règle |
+| `run.start` | début du run | **n_agents**, **agents** (profils, positions, contacts, moteur), **refuges**, **streets** (nœuds et arêtes), **heightmap**, **map** ; mode, scenario, seed, time_scale, t_start, t_end, update_at, rumor_at, bridge_close_at, models, llm_agents, apis (API LLM), crue (type, débordement, pic, montée max), crues, panne_reseau, canaux, families (foyers), custom (réglages de l'interface de gestion actifs), scene (habitants suivis, si `SCENE` est réglé). Chaque agent porte aussi famille, family, dependants, canaux et ses paramètres de règle |
 | `world.truth` | au début et à chaque changement | **bridge** (`ouvert`/`ferme`), **danger** (vrai à partir de 09:10), **refuges** (encore accessibles et non pleins). C'est la vérité qui sert à calculer les indicateurs, jamais montrée aux agents |
 | `world.tick` | toutes les 5 s simulées | **level** (niveau d'eau), **agents** (position, état, refuge de chacun) ; bridge |
 | `flood.update` | quand l'eau change | **level**, **cells** (profondeur par cellule de 5 m) ; rate (montée en cm/min), crue (type) |
@@ -41,15 +41,15 @@ Les champs en **gras** sont obligatoires (vérifiés par la passerelle). Les aut
 | `bridge.closed` | 09:20 en `pont_ferme`, ou commande | at |
 | `refuge.full` | un refuge atteint sa capacité | **refuge** |
 | `tick` | à chaque pas (mode sync) | **step** ; thinkers, wall_ms (temps réel du pas) |
-| `metrics` | régulièrement | statistiques LLM et RAG du moment (appels, tokens, latence) |
+| `metrics` | régulièrement | statistiques LLM et RAG du moment (appels, tokens, latence) ; memoire (`postgres` ou `ram`), pg_requetes, pg_ms (durée moyenne d'une recherche dans PostgreSQL), pg_vecteurs (pgvector actif), pg_souvenirs_vectorises (vecteurs de souvenirs calculés), pg_file (écritures en attente) |
 | `run.paused`, `run.resumed` | commande pause / reprise | — |
-| `run.end` | fin du run | **indicators** (valeurs finales) ; calls, calls_total, tokens_in, tokens_out, incidents, incidents_by_kind, temporal_violations, avg_latency_ms, p95_latency_ms, rag_*, scenario, mode, seed, n_agents, llm_agents, update_at, rumor_at, agents (résumé par habitant) |
+| `run.end` | fin du run | **indicators** (valeurs finales) ; calls, calls_total, tokens_in, tokens_out, incidents, incidents_by_kind, temporal_violations, avg_latency_ms, p95_latency_ms, rag_*, memoire, pg_*, scenario, mode, seed, n_agents, llm_agents, update_at, rumor_at, agents (résumé par habitant) |
 
 ### Habitants
 
 | type | quand | data |
 |---|---|---|
-| `agent.think` | chaque décision | **action**, **why** (justification), **decider** (`rule`, `big`, `small`, ou `rule` après un échec LLM) ; model (modèle réellement utilisé), api (API qui a répondu), t_info (heure de la dernière information utilisée), risk, latency_ms, retrieved (textes retrouvés), retrieved_meta (id, fiabilité), query |
+| `agent.think` | chaque décision | **action**, **why** (justification), **decider** (`rule`, `big`, `small`, ou `rule` après un échec LLM) ; model (modèle réellement utilisé), api (API qui a répondu), t_info (heure de la dernière information utilisée), risk, latency_ms, retrieved (textes retrouvés : documents, `(souvenir)`, `(groupe du quartier)`), retrieved_meta (id, fiabilité), query, memoire (`postgres` ou `ram` : où le RAG a cherché ; absent pour un agent à règles), chemin (étapes suivies dans le graphe LangGraph, ex. `["observer", "se_souvenir", "decider", "croire", "agir"]`) ; scene (seulement pour les habitants listés dans `SCENE` : situation avant décision, messages lus, calcul des règles et actions écartées, prompt et réponse brute du LLM, voir [scene.md](scene.md)) |
 | `agent.belief` | la croyance change | **bridge**, **refuge**, **danger**, **risk** ; certainty |
 | `agent.say` | un message part vers des contacts | **to**, **text**, **kind** (`relais`, `observation`, `correction`…), **origin** (source d'origine), **msg_id** ; hops, parent (message relayé), claims, decider, model, canaux (par destinataire : `face_a_face`, `telephone`, `groupe`). kind `famille` : appel au départ dans le foyer |
 | `message.lost` | destinataires injoignables | **to**, **reason** (réseau coupé, aucun canal commun) ; kind, msg_id |

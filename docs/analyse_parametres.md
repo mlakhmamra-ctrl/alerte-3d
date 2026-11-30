@@ -132,7 +132,7 @@ La recherche montre que la stabilité d'un piéton dépend de la hauteur **et** 
 
 ## Limites
 
-- **Agents à règles seulement.** Les agents LLM restent à comparer : c'est là que la rumeur et la confiance peuvent jouer. Ces runs sont plus lents, environ 1 h en temps réel chacun avec Ollama, et limités par le quota gratuit de Groq.
+- **Agents à règles seulement.** Une première comparaison avec des agents LLM existe (3 runs LLM et 5 runs à règles par condition), mais elle est trop petite pour conclure. La comparaison systématique reste à faire : c'est là que la rumeur et la confiance peuvent jouer. Ces runs sont plus lents, environ 1 h en temps réel chacun avec Ollama, et limités par le quota gratuit de Groq.
 - Paramètres de maquette pour la crue, le danger et les dégâts. Les ordres de grandeur comptent, pas les valeurs exactes. Le nombre de victimes dépend du seuil au rez-de-chaussée (section 5).
 - Le générateur de population garde un nombre fixe de maisons : pour étudier la densité de population, il faudrait ajouter des maisons plutôt qu'agrandir les foyers (section 4).
 

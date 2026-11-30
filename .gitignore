@@ -3,6 +3,7 @@ __pycache__/
 godot/.godot/
 data/runs/*.jsonl
 !data/runs/exemple_regles_pont_ferme.jsonl
+!data/runs/scene_rumeur.jsonl
 data/batch_*.json
 data/rag_eval.md
 # réglages de l'interface de gestion des villageois (propres à chaque machine)
@@ -28,3 +29,12 @@ godot/export_presets.cfg
 data/etude/
 data/etude_test/
 data/etude_llm_log.txt
+
+# outils de qualité
+.pytest_cache/
+.ruff_cache/
+
+# sorties de Spark (tables Parquet, rapport, checkpoints du streaming) : régénérées par lancer_spark.bat
+data/spark/
+data/rag_eval_souvenirs.md
+data/runs/batch_*.json

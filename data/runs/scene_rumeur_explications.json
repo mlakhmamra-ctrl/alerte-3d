@@ -1,0 +1,40 @@
+{
+ "run": "91790093",
+ "moments": [
+  {
+   "heure": "09:03",
+   "agent": "A06",
+   "texte": "[b]09:03 · [color=#c9a8ff]UNE FAUSSE RUMEUR[/color][/b]\n\n[b][color=#53d6ff]CE QUI SE PASSE[/color][/b]\nAdam (LLM) et Inès (règles) reçoivent un message anonyme : [i]« Le Pont Central est fermé »[/i].\n[color=#ffd23f]⚠ C'est faux : le pont ne ferme qu'à 09:20.[/color]\n\n[b][color=#53d6ff]À OBSERVER[/color][/b]\nLes deux habitants reçoivent la même rumeur. Comment chacun va-t-il la traiter ?"
+  },
+  {
+   "heure": "09:07",
+   "agent": "A09",
+   "texte": "[b]09:07 · [color=#c9a8ff]INÈS SE PRÉPARE, ADAM NON[/color][/b]\n\n[b][color=#53d6ff]INÈS (RÈGLES)[/color][/b]\nÀ 09:06:30, elle se prépare : risque 81 (il faut 55), 2 confirmations (il en faut 1).\nSa confiance dans un message anonyme est de 1/5. Il faut 3/5 pour changer sa croyance sur le pont : [b]la rumeur ne la change pas[/b].\n\n[b][color=#53d6ff]ADAM (LLM)[/color][/b]\nIl choisit « changer d'itinéraire » alors qu'il est chez lui : [b]sans effet[/b]. Avec ses informations, les règles auraient préparé le départ.\n\n[b][color=#53d6ff]TEST SUR ADAM (10 ESSAIS PAR VARIANTE)[/color][/b]\n« Changer d'itinéraire » : prompt original [b]9/10[/b], sans la rumeur [b]9/10[/b], actions mieux décrites [b]0/10[/b].\n→ Dans ces essais, c'est la [b]formulation des actions[/b] qui change son choix, pas la rumeur."
+  },
+  {
+   "heure": "09:10",
+   "agent": "A06",
+   "texte": "[b]09:10 · [color=#c9a8ff]ADAM CROIT MAINTENANT LE PONT FERMÉ[/color][/b]\n\n[b][color=#53d6ff]CE QU'IL SAIT[/color][/b]\nDans son prompt, 5 messages sur 6 parlent du pont, et tous le disent [b]ouvert[/b]. Le 6e parle de l'eau. Mais le RAG lui rappelle la rumeur de 09:03.\n\n[b][color=#53d6ff]CE QU'IL FAIT[/color][/b]\nIl écrit : [i]« Ponte Central ferme… [lb]Inès, 09:09] »[/i]\n[color=#ffd23f]⚠ Le message d'Inès disait « ouvert ». Adam lui attribue une information fausse.[/color]\n\n[b][color=#53d6ff]TEST : COMBIEN DE FOIS CROIT-IL LE PONT FERMÉ ?[/color][/b]\n• prompt original : [b]7/10[/b]\n• sans la rumeur : [b]0/10[/b]\n• sans les documents du RAG (rumeur gardée) : 9/10\n• sans ses échos : 10/10\n→ Dans ces essais, il ne croit plus le pont fermé quand on retire la [b]rumeur[/b]."
+  },
+  {
+   "heure": "09:11:30",
+   "agent": "A07",
+   "texte": "[b]09:11:30 · [color=#c9a8ff]L'ERREUR ATTEINT MAYA[/color][/b]\n\n[b][color=#53d6ff]CE QUI SE PASSE[/color][/b]\nMaya (règles) reçoit le message d'Adam (m117), le croit et le relaie. Elle croit maintenant le pont [b]fermé[/b].\n\n[b][color=#53d6ff]POURQUOI ?[/color][/b]\nLes règles gardent la [b]dernière[/b] information assez fiable sur le pont. Maya fait confiance à Adam (4/5), alors qu'un message anonyme n'aurait que 1/5.\n[color=#ffd23f]⚠ L'information fausse arrive maintenant par un voisin de confiance, et non plus par un message anonyme.[/color]\n\n[b][color=#53d6ff]CONSÉQUENCE[/color][/b]\nMaya ne peut pas prendre d'escaliers. Avec le pont fermé, les règles visent l'[b]École[/b] au lieu du Gymnase.\n[color=#9fb0c0]À 09:12, Adam vient de réécrire « ouvert » : les règles visent de nouveau le Gymnase. À 09:13:30, il a réécrit « fermé » : de nouveau l'École.[/color]"
+  },
+  {
+   "heure": "09:14:30",
+   "agent": "A07",
+   "texte": "[b]09:14:30 · [color=#c9a8ff]MAYA PART VERS L'ÉCOLE[/color][/b]\n\n[b][color=#53d6ff]POURQUOI SI TARD ?[/color][/b]\nElle se prépare depuis 09:06:30. Son profil prévoit 8 minutes, car elle aide un parent âgé.\n\n[b][color=#53d6ff]CE QU'ELLE CROIT[/color][/b]\nLe pont est fermé, d'après les messages d'Adam.\n[color=#ffd23f]⚠ En réalité, le pont est encore ouvert.[/color]\n\n[b][color=#53d6ff]ATTENTION[/color][/b]\nL'eau monte aussi. La simulation n'a pas été rejouée sans la rumeur : [b]on ne sait pas si Maya serait arrivée au Gymnase.[/b]"
+  },
+  {
+   "heure": "09:22:10",
+   "agent": "A07",
+   "texte": "[b]09:22:10 · [color=#c9a8ff]MAYA DOIT S'ABRITER[/color][/b]\n\nDes rues sont inondées. Après plusieurs changements de chemin, elle s'abrite dans le bâtiment le plus proche. Elle n'atteint pas l'École.\n\n[b][color=#53d6ff]CE QU'ON PEUT DIRE[/color][/b]\n• Les messages d'Adam ont changé sa croyance sur le pont et le refuge que visent les règles.\n• Raison enregistrée de sa mise à l'abri : rue inondée.\n• L'effet de la rumeur sur son résultat final n'a [b]pas été testé[/b]."
+  },
+  {
+   "heure": "09:29",
+   "agent": "A06",
+   "texte": "[b]09:29 · [color=#c9a8ff]ADAM PART TROP TARD[/color][/b]\n\n[b][color=#53d6ff]CE QUI SE PASSE[/color][/b]\nAdam choisit « partir » à 09:28. Il est prêt à 09:29, mais il y a 44 cm d'eau : il doit s'abriter aussitôt.\n\n[b][color=#53d6ff]POURQUOI À 09:28 ?[/color][/b]\nAvec le même prompt, il choisit « partir » [b]1 fois sur 10[/b] et « changer d'itinéraire » 9 fois sur 10. Ce choix est rare et dépend en partie du tirage.\n\n[b][color=#53d6ff]À RETENIR (POUR LES DÉCISIONS TESTÉES)[/color][/b]\n• La [b]rumeur[/b] agit sur ce qu'il croit (09:10 et 09:12).\n• La [b]formulation des actions[/b] agit sur ce qu'il choisit.\n• Ses justifications ne montrent clairement ni l'un ni l'autre.\n[color=#9fb0c0]Une simulation, 10 essais par variante : ces résultats ne se généralisent pas.[/color]"
+  }
+ ]
+}
