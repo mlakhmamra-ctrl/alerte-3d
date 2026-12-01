@@ -82,6 +82,7 @@ var vis := Control.new()
 var show_text := true               # panneaux latéraux ; la scène 3D elle-même reste toujours sans texte
 var left_panel: PanelContainer
 var right_panel: PanelContainer
+var haut_droit: Array = []          # indicateurs et courbes : cachés pendant une explication, le menu reste en bas
 var feed_panel: PanelContainer
 var title_panel: PanelContainer
 var title_lbl := RichTextLabel.new()
@@ -298,7 +299,7 @@ func _ui() -> void:
 	rv.add_child(chart)
 	var leg := Label.new()
 	leg.add_theme_font_size_override("font_size", 11)
-	leg.text = "— contexte commun   — convergence refuge   — à l'abri"
+	leg.text = "— contexte commun   — convergence refuge   — au refuge"
 	leg.modulate = Color(1, 1, 1, 0.6)
 	rv.add_child(leg)
 	var head := Label.new()
@@ -340,6 +341,9 @@ func _ui() -> void:
 	help_lbl.custom_minimum_size = Vector2(316, 0)
 	help_lbl.text = "Clic sur un habitant ou sa fiche : sa mémoire · clic droit + glisser : tourner · molette : zoom · ZQSD/WASD : déplacer · T : vue du dessus · Tab : habitant suivant · V : voir par ses yeux · + / − : accélérer, ralentir · H : gérer les villageois · P : flou miniature · I : masquer les panneaux"
 	rv.add_child(help_lbl)
+	haut_droit = [ind_lbl, chart, leg]
+	if "--film=1" in OS.get_cmdline_user_args():
+		get_viewport().gui_disable_input = true       # film : le menu est visible, mais aucun clic n'est pris en compte
 	# fiche détaillée de l'habitant sélectionné, à droite de la colonne des habitants
 	insp_panel = _panel(Vector2(324, 70), Vector2(400, 0), 0.86)
 	_rt(insp, 12)
@@ -557,7 +561,7 @@ func _handle(txt: String) -> void:
 			_banner("[color=#c8323a][b]Victime : %s[/b][/color]  %s, en danger depuis %d min" % [_name(a), d["reason"], int(d.get("minutes", 0))])
 		"house.damage": world.set_damage(d["agents"], d["level"])
 		"agent.arrive":
-			_log(a, "[color=#3ddc84]à l'abri[/color] : %s" % refuge_names.get(d["refuge"], d["refuge"]))
+			_log(a, "[color=#3ddc84]au refuge[/color] : %s" % refuge_names.get(d["refuge"], d["refuge"]))
 			if d.has("load") and d.has("cap"):
 				world.set_refuge(d["refuge"], int(d["load"]), int(d["cap"]), refuge_names.get(d["refuge"], d["refuge"]))
 		"agent.observe":
@@ -572,7 +576,7 @@ func _handle(txt: String) -> void:
 		"run.end":
 			metrics = d
 			var fi: Dictionary = d["indicators"]
-			_banner("[b]Fin du run[/b] · %d/%d à l'abri · %d victime(s) · %d maisons sinistrées · contexte commun moyen %.0f %% · %d appels LLM. Appuyez sur R pour relancer." % [fi["safe"], run_info.get("n_agents", 12), fi.get("victims", 0), fi.get("damage", {}).get("sinistree", 0), fi.get("common_context_avg", 0) * 100, d.get("calls_total", 0)])
+			_banner("[b]Fin du run[/b] · %d/%d au refuge · %d victime(s) · %d maisons sinistrées · contexte commun moyen %.0f %% · %d appels LLM. Appuyez sur R pour relancer." % [fi["safe"], run_info.get("n_agents", 12), fi.get("victims", 0), fi.get("damage", {}).get("sinistree", 0), fi.get("common_context_avg", 0) * 100, d.get("calls_total", 0)])
 		"run.speed":
 			run_info["time_scale"] = d["scale"]
 			_banner("[color=#53d6ff]Vitesse ×%s[/color] : 1 s réelle = %s s simulées" % [str(d["scale"]), str(d["scale"])])
@@ -796,6 +800,8 @@ func _draw_fx() -> void:
 
 # ---------- caméra ----------
 func _unhandled_input(e: InputEvent) -> void:
+	if shot.has("film"):                              # film : souris et clavier ignorés (sinon la caméra bouge dans la vidéo)
+		return
 	if e is InputEventMouseButton:
 		if e.button_index == MOUSE_BUTTON_WHEEL_UP and e.pressed:
 			dist = max(8.0, dist * 0.9)
@@ -893,13 +899,14 @@ func _camera(delta: float) -> void:
 	var mv := Vector3.ZERO
 	var f := Vector3(-sin(yaw), 0, -cos(yaw))
 	var r := Vector3(cos(yaw), 0, -sin(yaw))
-	if Input.is_key_pressed(KEY_W) or Input.is_key_pressed(KEY_Z) or Input.is_key_pressed(KEY_UP):
+	var clavier := not shot.has("film")
+	if clavier and (Input.is_key_pressed(KEY_W) or Input.is_key_pressed(KEY_Z) or Input.is_key_pressed(KEY_UP)):
 		mv += f
-	if Input.is_key_pressed(KEY_S) or Input.is_key_pressed(KEY_DOWN):
+	if clavier and (Input.is_key_pressed(KEY_S) or Input.is_key_pressed(KEY_DOWN)):
 		mv -= f
-	if Input.is_key_pressed(KEY_D) or Input.is_key_pressed(KEY_RIGHT):
+	if clavier and (Input.is_key_pressed(KEY_D) or Input.is_key_pressed(KEY_RIGHT)):
 		mv += r
-	if Input.is_key_pressed(KEY_Q) or Input.is_key_pressed(KEY_LEFT):
+	if clavier and (Input.is_key_pressed(KEY_Q) or Input.is_key_pressed(KEY_LEFT)):
 		mv -= r
 	focus += mv * dist * 0.6 * delta
 	if cine:
@@ -932,17 +939,21 @@ func _hud() -> void:
 	left_panel.size.y = vs.y - 28
 	right_panel.position.x = vs.x - right_panel.size.x - 12
 	why_panel.visible = why_lbl.text != ""
+	for c in haut_droit:                              # pendant une explication, elle remplace les indicateurs ; le menu reste en bas
+		if c.visible == why_panel.visible:
+			c.visible = not why_panel.visible
+			right_panel.size.y = 0
+	right_panel.position.y = vs.y - right_panel.size.y - 14 if why_panel.visible else 14.0
+	var bas_max: float = right_panel.position.y if suivi == "" else vs.y
 	if why_attente > 0:
 		why_attente -= 1
-	elif why_panel.visible and why_fs > 9 and why_panel.position.y + why_panel.size.y > vs.y - 8.0:
+	elif why_panel.visible and why_fs > 9 and why_panel.position.y + why_panel.size.y > bas_max - 8.0:
 		_why_taille(why_fs - 1)
 	why_panel.position.x = vs.x - why_panel.size.x - 14.0
 	title_panel.position.x = (324 + _bord_droit() - title_panel.size.x) * 0.5
 	feed_panel.position.y = vs.y - feed_panel.size.y - 14
 	for p in [left_panel, right_panel, title_panel]:  # suivi d'un habitant : pas d'informations que lui n'a pas
 		p.visible = suivi == ""
-	if why_panel.visible:                             # l'explication prend la place de la colonne de droite
-		right_panel.visible = false
 	feed_panel.visible = suivi == "" and not feed.is_empty() and not fpv          # vue subjective : la fiche de l'habitant prend sa place
 	vis.queue_redraw()
 	var cnt := {}
@@ -950,7 +961,7 @@ func _hud() -> void:
 		cnt[v.state] = cnt.get(v.state, 0) + 1
 		if v.distress:
 			cnt["distress"] = cnt.get("distress", 0) + 1
-	title_lbl.text = "[b]CRUE À RIVE-CLAIRE[/b]  [color=#8899aa]%s · scénario %s[/color]\n[color=#3ddc84]%d à l'abri[/color] · [color=#f4f1e8]%d en route[/color] · [color=#f2b134]%d se préparent[/color] · [color=#e5484d]%d bloqué(s)[/color] · [color=#9b8cff]%d à l'abri hors refuge[/color] · [color=#8fa3b8]%d chez soi[/color] · [color=#ff4d5e]%d en danger[/color] · [color=#c8323a]%d victime(s)[/color]" % [
+	title_lbl.text = "[b]CRUE À RIVE-CLAIRE[/b]  [color=#8899aa]%s · scénario %s[/color]\n[color=#3ddc84]%d au refuge[/color] · [color=#f4f1e8]%d en route[/color] · [color=#f2b134]%d se préparent[/color] · [color=#e5484d]%d bloqué(s)[/color] · [color=#9b8cff]%d à l'abri hors refuge[/color] · [color=#8fa3b8]%d chez soi[/color] · [color=#ff4d5e]%d en danger[/color] · [color=#c8323a]%d victime(s)[/color]" % [
 		_hm(t_sim), run_info.get("scenario", "?"), cnt.get("arrived", 0), cnt.get("walking", 0), cnt.get("preparing", 0), cnt.get("blocked", 0), cnt.get("sheltered", 0), cnt.get("home", 0), cnt.get("distress", 0), cnt.get("victim", 0)]
 	for id in cards:                                  # fiches des habitants, mises à jour en continu
 		var v = agents.get(id)
@@ -984,7 +995,7 @@ func _hud() -> void:
 		var msgs: Dictionary = ind.get("messages", {})
 		var load: Dictionary = ind.get("refuge_load", {})
 		var s := "[b]Indicateurs[/b]  [color=#8899aa](calculés en flux par la passerelle, %s)[/color]\n" % _hm(t_sim)
-		s += "[color=#3ddc84]À l'abri[/color]  %d / %d   %s\n" % [ind.get("safe", 0), n, _bar(float(ind.get("safe_pct", 0)))]
+		s += "[color=#3ddc84]Au refuge[/color]  %d / %d   %s\n" % [ind.get("safe", 0), n, _bar(float(ind.get("safe_pct", 0)))]
 		s += "Départs  %d · délai moyen %s\n" % [ind.get("departed", 0), ("+%.1f min" % ind["depart_delay_avg"]) if ind.get("depart_delay_avg") != null else "—"]
 		s += "[color=#ffd23f]Contexte commun[/color]  %s  [color=#8899aa](moyen %s)[/color]\n" % [_pct(ind.get("common_context")), _pct(ind.get("common_context_avg"))]
 		s += "  exactitude : pont %s · refuge %s · danger %s\n" % [_pct(ind.get("exact_bridge")), _pct(ind.get("exact_refuge")), _pct(ind.get("exact_danger"))]

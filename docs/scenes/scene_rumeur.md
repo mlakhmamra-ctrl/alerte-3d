@@ -174,5 +174,10 @@ python tools/rejouer_3d.py data/runs/scene_rumeur.jsonl --suivre A07 --fin 09:24
 
 **Vidéos à utiliser :** `alerte3d_rumeur_vision_adam_v2.avi` et `alerte3d_rumeur_vision_maya_v2.avi`. Dans la première
 version d'Adam, la caméra saute à tort jusqu'au gymnase à 09:29. Dans celle de Maya, le texte final « chez soi (étage) »
-est faux. La vidéo de la vue générale a été enregistrée avant la correction de ce texte. Ces erreurs ne concernaient que
-l'affichage : **la simulation et les décisions n'ont pas changé**.
+est faux. Ces erreurs ne concernaient que l'affichage : **la simulation et les décisions n'ont pas changé**.
+
+Pour la vue générale, utilisez `alerte3d_rumeur_vue_generale_v3.avi` (avec `--lecture 3`). La première version affiche
+le mauvais texte et des explications trop rapides. Dans la `_v2`, la caméra bouge. Depuis, la souris et le clavier
+sont ignorés pendant un film. Le menu, caché dans la `_v3`, est maintenant visible dans les films en vue générale.
+
+La même scène a été refaite avec [100 habitants, dont 20 avec un LLM](scene_rumeur_100.md).

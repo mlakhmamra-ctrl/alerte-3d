@@ -4,7 +4,7 @@ extends Node3D
 const STATE_COL := {"home": Color("8fa3b8"), "preparing": Color("f2b134"), "walking": Color("f4f1e8"),
 	"blocked": Color("e5484d"), "arrived": Color("46b97a"), "sheltered": Color("9b8cff"), "victim": Color("c8323a")}
 const STATE_FR := {"home": "chez soi", "preparing": "prépare son départ", "walking": "en route",
-	"blocked": "bloqué(e)", "arrived": "à l'abri", "sheltered": "à l'abri hors refuge", "victim": "victime"}
+	"blocked": "bloqué(e)", "arrived": "au refuge", "sheltered": "à l'abri hors refuge", "victim": "victime"}
 
 var aid := ""
 var info := {}

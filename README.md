@@ -16,7 +16,7 @@ pendant une crue des alertes de la mairie, des rumeurs et des messages de leurs 
 | **Décision des agents** | un graphe LangGraph : observer → se souvenir (RAG) → décider (LLM) → valider → agir, avec secours par les règles |
 | **Mémoire et RAG** | dans PostgreSQL (pgvector) pendant le run : souvenirs, messages, tableau commun du quartier, documents |
 | **Quartier** | plan de la fiche au centre + quartiers Ouest et Est, 5 refuges (99 places) ; crue lente, rapide ou éclair |
-| **Runs enregistrés** | 76 runs complets dans `data/runs/`, dont **63 avec des décisions de vrais LLM** (Ollama et API distantes) |
+| **Runs enregistrés** | 77 runs complets dans `data/runs/`, dont **64 avec des décisions de vrais LLM** (Ollama et API distantes) |
 | **Étude des paramètres** | 105 runs à règles (21 configurations × 5 graines) : [docs/analyse_parametres.md](docs/analyse_parametres.md) |
 | **Démos PostgreSQL** | mémoire individuelle, partagée et collective, optimisation, RAG et graphe : [docs/memoire_postgresql.md](docs/memoire_postgresql.md) |
 
@@ -163,6 +163,8 @@ Principaux résultats de l'étude (agents à règles) :
 - [docs/spark.md](docs/spark.md) : Spark en batch (analyse des runs) et en streaming (flux Kafka)
 - [docs/guide_des_fichiers.md](docs/guide_des_fichiers.md) : le rôle de chaque dossier, fichier et script
 - [docs/scene.md](docs/scene.md) : enregistrer une scène (`SCENE=A04`) et expliquer pourquoi un habitant a pris chaque décision plutôt qu'une autre
+- [docs/scenes/scene_rumeur.md](docs/scenes/scene_rumeur.md) : la scène de la rumeur (30 habitants, 2 avec un LLM), `lancer_prof.bat`
+- [docs/scenes/scene_rumeur_100.md](docs/scenes/scene_rumeur_100.md) : la scène à 100 habitants (20 avec un LLM), `lancer_prof_100.bat`
 - [docs/bilan_problemes.md](docs/bilan_problemes.md) : problèmes rencontrés, corrections et limites
 - [docs/panorama_technique.md](docs/panorama_technique.md) : architecture, analyse de données, visualisation, IA agentique, déploiement, pipelines, big data
 - [docs/genie_logiciel.md](docs/genie_logiciel.md) : démarche de génie logiciel (tests, CI, qualité, déploiement)

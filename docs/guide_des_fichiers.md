@@ -87,7 +87,7 @@ Godot **ne décide rien** : il montre ce que la simulation publie.
 |---|---|---|
 | **expliquer_scene.py** | Raconte les décisions d'un habitant suivi avec `SCENE` : ce qu'il savait, pourquoi cette action, pourquoi pas les autres, ce que les règles auraient fait à la place du LLM. Voir [scene.md](scene.md). | `python tools/expliquer_scene.py data/runs/<run>.jsonl A04` |
 | **verifier_causes.py** | Teste les causes d'une décision en changeant une chose à la fois (prompt du LLM, ou profil d'un habitant à règles). | `python tools/verifier_causes.py llm` |
-| **rejouer_3d.py**, **suivi.py** | Rejouent un run dans Godot : par les yeux d'un habitant (`--suivre`) ou en vue générale expliquée (`--explications`). `--film` enregistre une vidéo, et `--avance 09:14` accélère le film jusqu'à cette heure. | `lancer_agent.bat`, `lancer_prof.bat` |
+| **rejouer_3d.py**, **suivi.py** | Rejouent un run dans Godot : par les yeux d'un habitant (`--suivre`) ou en vue générale expliquée (`--explications`). `--film` enregistre une vidéo, et `--avance 09:14` accélère le film jusqu'à cette heure. `--lecture 3` laisse les explications du film trois fois plus longtemps à l'écran. | `lancer_agent.bat`, `lancer_prof.bat` |
 | **analyse_runs.py** | Tableau comparatif des runs (une ligne par run, puis moyenne par configuration). | `python tools/analyse_runs.py data/runs` |
 | **etude_parametres.py** | Lance des lots de runs avec des paramètres différents (vitesse de crue, heure de l'alerte…) puis écrit le rapport. | `python tools/etude_parametres.py run` puis `rapport` |
 | **fake_ollama.py** | Un **faux** LLM qui imite Ollama avec des réponses simples (et parfois mauvaises exprès). Sert à tester la chaîne sans GPU. Ses résultats ne doivent jamais être présentés comme ceux d'un LLM. | `lancer.bat faux` |
@@ -136,6 +136,7 @@ Lancement : `python -m pytest` à la racine du projet.
 | **lancer_api.bat** | Sans Ollama : les agents LLM utilisent seulement les API distantes (Groq…) définies dans `.env`. |
 | **lancer_demo.bat** | Démo accélérée pour une présentation : 09:00 → 10:00 en 12 minutes. |
 | **lancer_agent.bat**, **lancer_prof.bat** | La scène de la rumeur, par les yeux d'Adam ou en vue générale ([guide](scenes/scene_rumeur.md)). |
+| **lancer_prof_100.bat** | La scène à 100 habitants, dont 20 avec un LLM, en vue générale ([guide](scenes/scene_rumeur_100.md)). |
 | **lancer_analyse.bat** | Ouvre `analyse/index.html` dans le navigateur. |
 | **lancer_postgres.bat** | Démarre la base, charge les runs de démo, ouvre psql (`reset` pour tout recréer). |
 | **lancer_spark.bat** | `batch` ou `flux` : les deux jobs Spark. |

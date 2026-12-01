@@ -12,6 +12,7 @@ l'horloge simulée, avec les indicateurs (même code que la passerelle). Rien n'
                 s'affiche à son heure (pause, ou temps de lecture dans un film), puis disparaît quand on continue
     --fin     : arrête le rejeu à cette heure (09:15 par exemple)
     --avance  : avec --film, passe en vitesse x30 jusqu'à cette heure (le temps de lecture des explications ne change pas)
+    --lecture : avec --film, multiplie le temps de lecture des explications (3 = trois fois plus long)
     --film    : enregistre la scène dans ce fichier .avi (Godot Movie Maker), puis ferme Godot à la fin. Godot calcule les images
                 moins vite que le temps réel : ici c'est donc chaque image qui fait avancer le rejeu, pas l'horloge du PC.
 Dans Godot : Espace = pause, + / - = vitesse, R = recommencer. Les autres commandes sont ignorées : le run est déjà écrit."""
@@ -67,7 +68,8 @@ def charger(chemin, fin=None, suivre=None, tests=None, notes=None):
     return out
 
 class Lecteur:
-    def __init__(s, evs, vitesse, pauses, film=False, avance=None):
+    def __init__(s, evs, vitesse, pauses, film=False, avance=None, lecture=1.0):
+        s.lecture = lecture                                     # film : multiplie le temps de lecture des explications
         s.normale, s.avance = vitesse, avance                   # film : vitesse x30 avant l'heure « avance »
         s.evs, s.vitesse, s.pauses0, s.film = evs, vitesse, sorted(pauses), film
         s.credit = 0.0; s.image = asyncio.Event()               # film : secondes simulées gagnées à chaque image de Godot
@@ -115,7 +117,7 @@ class Lecteur:
         """Une explication vient de s'afficher : pause (Espace pour continuer), ou quelques secondes pour la lire dans un film."""
         if s.film:
             mini, maxi = LECTURE_FILM
-            await s.attendre(max(mini, min(maxi, longueur / 70)) * s.vitesse / 60); return
+            await s.attendre(max(mini, min(maxi, longueur / 70)) * s.lecture * s.vitesse / 60); return
         s.marche.clear(); await s.info(ws, "run.paused", t)
         print(f"décision ou événement à {hms(t)} : Espace dans Godot pour continuer", flush=True)
         await s.attendre(0)
@@ -162,11 +164,12 @@ class Lecteur:
 async def main():
     ap = argparse.ArgumentParser(description="Rejoue un run enregistré dans la scène 3D.")
     ap.add_argument("run"); ap.add_argument("--vitesse", type=float, default=10); ap.add_argument("--pauses", default="")
-    ap.add_argument("--suivre"); ap.add_argument("--tests"); ap.add_argument("--explications"); ap.add_argument("--fin"); ap.add_argument("--godot"); ap.add_argument("--select"); ap.add_argument("--film"); ap.add_argument("--avance")
+    ap.add_argument("--suivre"); ap.add_argument("--tests"); ap.add_argument("--explications"); ap.add_argument("--fin"); ap.add_argument("--godot"); ap.add_argument("--select"); ap.add_argument("--film"); ap.add_argument("--avance"); ap.add_argument("--lecture", type=float, default=1.0)
     a = ap.parse_args()
     if not .5 <= a.vitesse <= 60: ap.error("--vitesse doit être entre 0.5 et 60")
     if a.film and not a.godot: ap.error("--film demande aussi --godot")
     if a.avance and not a.film: ap.error("--avance demande aussi --film")
+    if not .5 <= a.lecture <= 5: ap.error("--lecture doit être entre 0.5 et 5")
     if a.film and a.pauses: ap.error("--film et --pauses ne vont pas ensemble : le film resterait bloqué sur la pause")
     if a.film and os.path.exists(a.film): ap.error(f"{a.film} existe déjà : choisissez un autre nom")
     if a.tests and not a.suivre: ap.error("--tests demande aussi --suivre")
@@ -181,7 +184,7 @@ async def main():
     try: evs = charger(a.run, heure(a.fin) if a.fin else None, a.suivre, tests, notes)
     except ValueError as ex: ap.error(str(ex))
     if not evs: ap.error("rien à rejouer (fichier vide, ou --fin trop tôt)")
-    lecteur = Lecteur(evs, a.vitesse, [heure(x) for x in a.pauses.split(",") if x.strip()], bool(a.film), heure(a.avance) if a.avance else None)
+    lecteur = Lecteur(evs, a.vitesse, [heure(x) for x in a.pauses.split(",") if x.strip()], bool(a.film), heure(a.avance) if a.avance else None, a.lecture)
     async with websockets.serve(lecteur.client, "127.0.0.1", 8765, max_size=8_000_000):    # ce PC seulement
         print("prêt : ws://127.0.0.1:8765", flush=True)
         if not a.godot: await asyncio.Future()

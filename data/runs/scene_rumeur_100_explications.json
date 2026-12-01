@@ -1,0 +1,45 @@
+{
+ "run": "1d362120",
+ "moments": [
+  {
+   "heure": "09:03",
+   "agent": "A06",
+   "texte": "[b]09:03 · [color=#c9a8ff]UNE FAUSSE RUMEUR[/color][/b]\n\n[b][color=#53d6ff]CE QUI SE PASSE[/color][/b]\nAdam (LLM) et Inès (règles) reçoivent un message anonyme : [i]« Le Pont Central est fermé »[/i].\n[color=#ffd23f]⚠ C'est faux : le pont ne ferme qu'à 09:20.[/color]\n\n[b][color=#53d6ff]LA SIMULATION[/color][/b]\n100 habitants : 80 suivent des règles et 20 utilisent le même LLM (qwen2.5:7b)."
+  },
+  {
+   "heure": "09:05:30",
+   "agent": "A95",
+   "texte": "[b]09:05:30 · [color=#c9a8ff]UN LLM ÉCRIT « FERMÉ » À TORT[/color][/b]\n\n[b][color=#53d6ff]CE QUE LE VOISIN 95 (LLM) ÉCRIT[/color][/b]\n[i]« Ponte ferme… A57, 09:05. »[/i]\nSa justification cite Voisin 57.\n[color=#ffd23f]⚠ Dans son prompt, les messages de Voisin 57 disent que le pont est ou sera « ouvert ».[/color]\n\n[b][color=#53d6ff]ET LA RUMEUR ?[/color][/b]\nElle n'est pas dans son prompt. C'est le premier message « pont fermé » après la rumeur.\n[color=#9fb0c0]On ne sait pas pourquoi le LLM se trompe : cette décision n'a pas été testée.[/color]"
+  },
+  {
+   "heure": "09:06",
+   "agent": "A09",
+   "texte": "[b]09:06 · [color=#c9a8ff]INÈS EST AU REFUGE, ADAM EST CHEZ LUI[/color][/b]\n\n[b][color=#53d6ff]INÈS (RÈGLES)[/color][/b]\nÀ 09:02, elle se prépare : risque 57 (il faut 55), 1 confirmation. Elle prend le pont à 09:05 et arrive au Gymnase à 09:05:55.\nLa rumeur ne change pas sa croyance sur le pont.\n\n[b][color=#53d6ff]ADAM (LLM)[/color][/b]\nJusqu'à 10:00, ses [b]25 décisions[/b] sont toutes « changer d'itinéraire ». C'est [b]sans effet[/b], car il reste chez lui.\nÀ partir de 09:04:30, les règles auraient préparé son départ."
+  },
+  {
+   "heure": "09:12:30",
+   "agent": "A07",
+   "texte": "[b]09:12:30 · [color=#c9a8ff]L'INFORMATION CACHÉE[/color][/b]\n\n[b][color=#53d6ff]CE QU'ADAM ÉCRIT À MAYA[/color][/b]\n[i]« Ponte par le Passage des Hauteurs… »[/i]\n[color=#ffd23f]⚠ Le texte ne dit pas « fermé », mais le message transporte aussi la croyance d'Adam : « pont fermé ».[/color]\n\n[b][color=#53d6ff]L'EFFET SUR MAYA (RÈGLES)[/color][/b]\nÀ 09:12, elle croit le pont fermé. À 09:12:25, une rue est inondée : son nouveau trajet va à l'École. À 09:12:30, elle croit de nouveau le pont ouvert, mais garde ce trajet. Elle arrive à 09:13:25.\n[color=#9fb0c0]La rumeur est dans le prompt d'Adam (souvenir du RAG). Ni son effet sur Adam, ni celui du message sur le trajet de Maya n'ont été testés.[/color]"
+  },
+  {
+   "heure": "09:14",
+   "agent": "A79",
+   "texte": "[b]09:14 · [color=#c9a8ff]LE VOISIN 79 PART TROP TARD[/color][/b]\n\n[b][color=#53d6ff]CE QUI SE PASSE[/color][/b]\nLe Voisin 79 (LLM) se prépare depuis 09:06. Son profil prévoit 8 minutes, car cette personne aide un parent âgé.\nÀ 09:14, il y a 30 cm d'eau : il faut s'abriter aussitôt dans le bâtiment le plus proche.\n\n[b][color=#53d6ff]LE DANGER[/color][/b]\n[color=#ffd23f]⚠ Cette personne ne peut pas monter à l'étage, et l'eau continue de monter.[/color]"
+  },
+  {
+   "heure": "09:20",
+   "agent": "",
+   "texte": "[b]09:20 · [color=#c9a8ff]LE PONT FERME VRAIMENT[/color][/b]\n\n[b][color=#53d6ff]D'ACCORD, MAIS DANS L'ERREUR[/color][/b]\nJuste avant, [b]85 %[/b] des habitants avaient raison : le pont était ouvert. Maintenant, ils ne sont plus que [b]15 %[/b].\n[color=#ffd23f]⚠ 85 % croient encore le pont ouvert : le groupe est d'accord, mais il se trompe.[/color]\n\n[b][color=#53d6ff]ATTENTION[/color][/b]\nLe contexte commun était déjà tombé à 15 % : il n'y avait plus de refuge accessible. La fermeture du pont le fait passer à 0 %.\n[color=#9fb0c0]Des habitants étaient déjà à l'abri : cette erreur ne prouve pas un effet sur l'évacuation.[/color]"
+  },
+  {
+   "heure": "09:37:30",
+   "agent": "A31",
+   "texte": "[b]09:37:30 · [color=#c9a8ff]TROIS VICTIMES[/color][/b]\n\n[b][color=#53d6ff]QUI ?[/color][/b]\nVoisin 99 et Voisin 31 (règles), et Voisin 79 (LLM).\n\n[b][color=#53d6ff]CE QU'ELLES ONT EN COMMUN[/color][/b]\nElles se sont abritées entre 09:13 et 09:16, mais [b]ne peuvent pas monter à l’étage[/b]. Elles sont restées 15 minutes en danger, avec au moins 50 cm d'eau au rez-de-chaussée.\n[color=#ffd23f]⚠ On ne peut pas dire que la rumeur ou le LLM en est la cause : ce n'est pas testé.[/color]"
+  },
+  {
+   "heure": "09:40",
+   "agent": "",
+   "texte": "[b]09:40 · [color=#c9a8ff]À RETENIR[/color][/b]\n\n[b][color=#53d6ff]LE BILAN À 10:00[/color][/b]\n[b]18[/b] au refuge, [b]76[/b] à l'abri hors refuge, [b]3[/b] restés chez eux et [b]3[/b] victimes.\n\n[b][color=#53d6ff]CE QU'ON OBSERVE[/color][/b]\n• [b]266[/b] des [b]334[/b] décisions des LLM sont « changer d'itinéraire », toujours [b]sans effet[/b].\n• [b]110[/b] messages transportent « pont fermé », mais le texte contient « ferme » ou « fermé » dans seulement [b]41[/b].\n• Dans les liens enregistrés, aucun de ces 110 messages ne vient de la rumeur. Mais le RAG peut la rappeler, comme à Adam.\n[color=#ffd23f]⚠ L'effet de la rumeur n'a pas été testé dans cette scène.[/color]\n[color=#9fb0c0]Une seule simulation : ces résultats ne se généralisent pas.[/color]"
+  }
+ ]
+}
