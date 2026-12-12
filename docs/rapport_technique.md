@@ -228,6 +228,33 @@ RAG          document ou souvenir ──► embedding ──► pgvector ──�
 CI           push ──► ruff ──► pytest (unitaires, non-régression SHA-256, chaîne LLM avec le faux Ollama, Spark)
 ```
 
+### Vérification de l'utilisation de la carte graphique (12 décembre 2026)
+
+La simulation utilise bien la carte graphique, **à condition d'être lancée avec `lancer.bat gpu` ou `lancer.bat demo`**
+(fichier `docker/gpu.yml`). Avec `lancer.bat` sans option, ou `docker compose up`, les LLM tournent sur le processeur.
+
+**Méthode :** toute la chaîne (Kafka, PostgreSQL, Ollama, simulation, passerelle) a été lancée avec `docker/gpu.yml`
+pendant 2 min 30, sur un run réel de 100 habitants dont 20 avec un LLM. Pendant le run, `ollama ps` et `nvidia-smi` ont
+été relevés toutes les 30 s, puis la chaîne a été arrêtée.
+
+| vérification | résultat |
+|---|---|
+| carte vue par Ollama | oui, en CUDA : NVIDIA GeForce RTX 5070 Laptop, 8 Go de mémoire vidéo |
+| `qwen2.5:7b` | **100 % GPU**, 45 tokens/s en génération |
+| `qwen2.5:0.5b` | **100 % GPU**, 220 tokens/s en génération |
+| `nomic-embed-text` (embeddings) | **100 % processeur**, comme prévu (`num_gpu: 0` dans `sim/rag.py`) : la mémoire vidéo reste aux deux LLM |
+| mémoire vidéo occupée | 6,4 Go sur 8 Go |
+| charge de la carte | 61 à 98 % selon les relevés |
+
+**Ce qu'il faut savoir pour reproduire :**
+- Godot n'était pas ouvert pendant ce test. Il prend en général 1 à 1,5 Go de mémoire vidéo : on est alors près de la
+  limite de 8 Go. Pendant un run avec Godot, `docker compose exec ollama ollama ps` doit toujours indiquer `100% GPU`
+  pour les deux modèles. Sinon, une partie du modèle passe en mémoire centrale, et le 7b tombe de 41 à 3 tokens/s
+  (section 3).
+- Avec plusieurs fournisseurs dans `LLM_BACKENDS`, une partie des appels part vers une API distante et non vers la carte.
+  Pendant ce test, réglé avec `LLM_BACKENDS=local,groq`, 80 appels sont allés au GPU local et 6 à l'API Groq
+  (`gpt-oss-120b`). Pour n'utiliser que la carte : `LLM_BACKENDS=local`.
+
 ## 9. Big data
 
 | outil ou concept | dans le projet |
