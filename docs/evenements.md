@@ -78,7 +78,7 @@ Les champs en **gras** sont obligatoires (vérifiés par la passerelle). Les aut
 | `agent.verify` | il appelle le poste municipal | **until** (fin de l'appel, 3 min) ; topic |
 | `agent.verify_result` | réponse du poste | **result** ; bridge |
 | `agent.arrive` | arrivée au refuge | **refuge** ; t_depart, load, cap |
-| `llm.incident` | réponse LLM inutilisable | **kind** (`timeout`, `unparsable`, `llm_error`, `role_exit`, `assistant_posture`, `agent_exception`) ; détail. L'habitant repasse alors sur ses règles (A4) |
+| `llm.incident` | réponse LLM inutilisable | **kind** (`timeout`, `unparsable`, `llm_error`, `role_exit`, `assistant_posture`, `agent_exception`, `invalid_output`) ; détail. L'habitant repasse alors sur ses règles (A4). Deux autres sortes signalent une réponse utilisée mais douteuse, sans changer la décision : `unsupported_belief` (croyance sur le pont sans aucune information reçue) et `danger_ignored` (« pas de danger imminent » avec 30 cm d'eau ou plus devant l'habitant) |
 
 ### Commandes (Godot → simulation)
 

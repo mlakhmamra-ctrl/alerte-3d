@@ -17,6 +17,11 @@ CANAL_FR = {"face_a_face": "de vive voix", "telephone": "par téléphone", "grou
             "sirene": "par la sirène", "officiel": "par l'alerte officielle sur mobile"}
 ACTIONS = ["rester", "preparer_depart", "partir", "changer_itineraire", "relayer", "verifier", "corriger"]
 
+def danger_ignore(danger, water_seen):
+    """Garde-fou : le LLM répond « pas de danger imminent » alors que l'habitant voit DANGER_DEPTH m d'eau ou plus.
+    On le signale (incident danger_ignored) sans changer la décision : le comportement reste comparable aux runs déjà enregistrés."""
+    return not danger and water_seen >= DANGER_DEPTH
+
 def who(src, agents):
     if src == "mairie": return "la mairie (bulletin officiel)"
     if src == "anonyme": return "un message anonyme sans source"
@@ -239,6 +244,8 @@ class Agent:
             await w.incident(s, "invalid_output", f"{ex!r} {str(o)[:100]}"); return None
         if out["bridge"] != "inconnu" and not any(m["claims"].get("bridge") for m in s.inbox_read) and not s.bridge_seen:
             await w.incident(s, "unsupported_belief", f"croit le pont {out['bridge']} sans aucune information reçue")   # C6/Q5 : croyance sans source
+        if danger_ignore(out["danger"], s.water_seen):
+            await w.incident(s, "danger_ignored", f"voit {int(s.water_seen * 100)} cm d'eau et croit qu'il n'y a pas de danger imminent")
         return out
 
     # ---------- un tour de réflexion ----------

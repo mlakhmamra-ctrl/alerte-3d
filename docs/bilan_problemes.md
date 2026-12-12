@@ -1,10 +1,8 @@
 # Bilan : les problèmes rencontrés
 
-> **Mise à jour du 1er décembre 2026 :** les chiffres ci-dessous datent du 30 novembre. Ils ne comprennent pas la
-> [scène à 100 habitants](scenes/scene_rumeur_100.md), présentée à part.
+> **Mise à jour du 1er décembre 2026 :** les chiffres ci-dessous datent du 30 novembre. Ils ne comprennent pas la [scène à 100 habitants](scenes/scene_rumeur_100.md), présentée à part.
 
-Ce document résume les problèmes rencontrés pendant les simulations : ce qu'on a observé, ce qui a été corrigé et ce qui
-reste à faire.
+Ce document résume les problèmes rencontrés pendant les simulations : ce qu'on a observé, ce qui a été corrigé et ce qui reste à faire.
 
 **Données :** 257 simulations enregistrées (`data/runs/` et `data/etude/`, relevé du 30 novembre 2026), dont 109
 configurées avec un LLM. Parmi elles, **97** contiennent au moins une décision d'un LLM et 12 n'en contiennent aucune.
@@ -32,14 +30,14 @@ montrent les problèmes rencontrés. Ils **ne mesurent pas la fiabilité d'un mo
 92 des 97 simulations contenant des décisions de LLM ont eu au moins un incident. Une même simulation peut en avoir
 plusieurs.
 
-| incident | nombre |
-|---|---:|
-| croyance sans source (`unsupported_belief`) | 600 |
-| réponse illisible (`unparsable`) | 181 |
-| réponse invalide (`invalid_output`) | 118 |
-| temps de réponse dépassé (`timeout`) | 50 |
-| erreur d'appel (`llm_error`) | 41 |
-| posture d'assistant ou sortie de rôle | 8 |
+| incident                                      | nombre |
+| --------------------------------------------- | -----: |
+| croyance sans source (`unsupported_belief`) |    600 |
+| réponse illisible (`unparsable`)           |    181 |
+| réponse invalide (`invalid_output`)        |    118 |
+| temps de réponse dépassé (`timeout`)     |     50 |
+| erreur d'appel (`llm_error`)                |     41 |
+| posture d'assistant ou sortie de rôle        |      8 |
 
 - **Lenteur.** La latence moyenne est connue pour 69 simulations. La médiane de ces moyennes est d'**environ 28 s**.
   Quelques valeurs sont très élevées : dans une simulation, la moyenne atteint 500 s, alors que le 95e centile est
@@ -74,17 +72,17 @@ Détails : [analyse_parametres.md](analyse_parametres.md).
 
 ## 5. Les problèmes techniques
 
-| problème | état |
-|---|---|
-| Vue d'un habitant : quand il s'abritait, la caméra pouvait sauter jusqu'au refuge | corrigé (`tools/suivi.py`) ; vidéos d'Adam et de Maya refaites |
-| Godot affichait « chez soi (étage) » même si l'habitant s'abritait ailleurs | corrigé : « à l'abri hors refuge » ; la vue générale a été refaite (`_v3`) |
-| Vidéo : la caméra pouvait bouger pendant l'enregistrement, et les explications passaient trop vite | corrigé : souris et clavier ignorés, option `--lecture` |
+| problème                                                                                                                                                                                                                             | état                                                                                               |
+| ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------- |
+| Vue d'un habitant : quand il s'abritait, la caméra pouvait sauter jusqu'au refuge                                                                                                                                                    | corrigé (`tools/suivi.py`) ; vidéos d'Adam et de Maya refaites                                  |
+| Godot affichait « chez soi (étage) » même si l'habitant s'abritait ailleurs                                                                                                                                                       | corrigé : « à l'abri hors refuge » ; la vue générale a été refaite (`_v3`)                |
+| Vidéo : la caméra pouvait bouger pendant l'enregistrement, et les explications passaient trop vite                                                                                                                                  | corrigé : souris et clavier ignorés, option `--lecture`                                         |
 | **Contexte commun moyen :** le calcul s'arrête au dernier événement qui met à jour les indicateurs, parfois avant 10:00. Sur les 227 simulations terminées au 30 novembre, 103 ont plus de 5 points d'écart (jusqu'à 30) | **pas encore corrigé** : les moyennes de l'étude et du rapport Spark sont aussi concernées |
-| **Information cachée :** un message peut transmettre « pont fermé » dans ses données, même si son texte ne le dit pas ([scène à 100](scenes/scene_rumeur_100.md)) | **pas encore corrigé** : il faudra une nouvelle expérience |
-| Spark saturait la mémoire | corrigé : 797 Mo traités en 95 s ([spark.md](spark.md)) |
-| Sous Windows, Spark ne lit pas les fichiers sans les outils Hadoop | contourné avec Docker |
-| Enregistrement vidéo lent (21 min pour les 10 min d'Adam) et fichiers lourds | toujours présent |
-| Certains paramètres manquent dans les anciennes simulations | toujours présent : « crue ? » dans le rapport Spark |
+| **Information cachée :** un message peut transmettre « pont fermé » dans ses données, même si son texte ne le dit pas ([scène à 100](scenes/scene_rumeur_100.md))                                                        | **pas encore corrigé** : il faudra une nouvelle expérience                                  |
+| Spark saturait la mémoire                                                                                                                                                                                                            | corrigé : 797 Mo traités en 95 s ([spark.md](spark.md))                                            |
+| Sous Windows, Spark ne lit pas les fichiers sans les outils Hadoop                                                                                                                                                                    | contourné avec Docker                                                                              |
+| Enregistrement vidéo lent (21 min pour les 10 min d'Adam) et fichiers lourds                                                                                                                                                         | toujours présent                                                                                   |
+| Certains paramètres manquent dans les anciennes simulations                                                                                                                                                                          | toujours présent : « crue ? » dans le rapport Spark                                              |
 
 ## 6. Ce qu'on ne peut pas conclure
 

@@ -136,7 +136,8 @@ Le RAG mêle les **mots** (plein texte en français) et le **sens** (embeddings 
 | sa justification et son message | la remise du message aux bons contacts, avec un délai |
 
 Autres garde-fous : réponse en **JSON suivant un schéma imposé**, détection des **sorties de rôle** (« en tant qu'IA… »),
-signalement des **croyances sans source**. En cas d'échec, un incident `llm.incident` est tracé et l'habitant repasse sur
+signalement des **croyances sans source** et des **dangers ignorés** (« pas de danger » avec 30 cm d'eau ou plus, voir
+section 6.4). En cas d'échec, un incident `llm.incident` est tracé et l'habitant repasse sur
 ses règles pour ce tour.
 
 ## 5. Les indicateurs d'émergence
@@ -241,9 +242,16 @@ vérifie pas que la croyance est cohérente avec l'eau observée** : il l'enregi
 changeant l'eau observée. Pour Adam, la simulation ne le compte pas en détresse, car il peut monter à l'étage. Le seuil
 de 30 cm est une valeur de maquette (section 11).
 
-**Correction possible** (non faite) : un garde-fou de plus, qui signale un incident, comme pour les croyances sans source,
-quand l'habitant voit 30 cm d'eau ou plus et répond « pas de danger imminent ». On pourrait aussi forcer la croyance à
-« danger » dans ce cas. Il faudrait ensuite refaire l'expérience, sans remplacer les scènes actuelles.
+**Correction : un garde-fou ajouté après ces constats.** Quand un habitant voit 30 cm d'eau ou plus (`DANGER_DEPTH`) et
+que le LLM répond « pas de danger imminent », la simulation publie maintenant un incident `llm.incident` de sorte
+`danger_ignored` (`sim/agents.py`, fonction `danger_ignore`, testée dans `tests/test_unitaires.py`). C'est le même
+principe que pour les croyances sans source.
+
+- **Il signale, il ne corrige pas** : la décision du LLM est gardée telle quelle. Les nouveaux runs restent donc
+  comparables aux anciens, et le problème est compté automatiquement, avec les autres incidents, dans `run.end`.
+- **Les scènes déjà enregistrées ne changent pas** : elles ont été faites avant ce garde-fou, et n'ont donc pas ces incidents.
+- **Variante non faite** : forcer la croyance à « danger » dans ce cas. Les habitants partiraient sans doute plus tôt, mais
+  le comportement changerait, et il faudrait refaire les expériences comme une nouvelle série.
 
 ## 7. Visualisation
 
@@ -335,7 +343,8 @@ avec le faux Ollama), plus les jobs Spark ; analyse statique avec ruff ; intégr
 - **Information cachée dans les messages.** Un message transporte une donnée (« pont fermé ») que son texte ne dit pas
   toujours, et les agents à règles l'utilisent. À corriger dans une nouvelle version, puis refaire l'expérience.
 - **Croyance sur le danger non vérifiée.** Un agent LLM peut voir 30 cm d'eau ou plus et répondre « pas de danger
-  imminent » : 65 décisions dans la scène à 100 habitants (section 6.4). Aucun garde-fou ne le signale encore.
+  imminent » : 65 décisions dans la scène à 100 habitants (section 6.4). Le garde-fou `danger_ignored` le signale
+  désormais, sans corriger la décision.
 - **Valeurs de maquette.** Les seuils de danger et de dégâts sont des ordres de grandeur, pas des données réelles.
   L'étude de sensibilité montre que l'évacuation n'en dépend pas, mais le nombre exact de victimes, si.
 - **Énergie** non mesurée ; **latence de Kafka** non mesurée.

@@ -8,6 +8,7 @@ import pytest
 import world
 from conftest import RACINE
 from indicators import Indicators
+from agents import danger_ignore
 from llm import CAUTIOUS, DRIFT
 from profiles import FICHE, add_batch, apply_overrides, extra_llm_ids, population
 from rag import RAG, stem, toks
@@ -161,6 +162,17 @@ def test_sortie_de_role_detectee(txt):
 def test_posture_d_assistant_detectee():
     assert CAUTIOUS.search("Je ne suis pas en mesure de répondre, appelez le 112")
     assert not DRIFT.search("Je pars au gymnase par le passage, la mairie l'a dit à 09:05.")
+
+
+@pytest.mark.parametrize("danger, eau, signale", [
+    (False, 0.30, True),     # 30 cm d'eau et « pas de danger » : signalé (cas de Voisin 79 dans la scène à 100)
+    (False, 0.60, True),
+    (False, 0.29, False),    # sous le seuil : pas de signalement
+    (True, 0.60, False),     # il croit au danger : cohérent
+    (False, 0.0, False),
+])
+def test_danger_ignore_signale(danger, eau, signale):
+    assert danger_ignore(danger, eau) is signale
 
 
 # ---------- contrat d'événements (passerelle) ----------
