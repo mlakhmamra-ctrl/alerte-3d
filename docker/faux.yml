@@ -1,6 +1,6 @@
 # Variante de TEST : remplace Ollama par un FAUX LLM (tools/fake_ollama.py). Utile pour vérifier Kafka, la passerelle et Godot
 # sur une machine sans modèle. Les décisions « LLM » sont alors des heuristiques : ne pas les présenter comme des résultats.
-#   docker compose -f docker-compose.yml -f docker-compose.fake.yml up --build
+#   docker compose -f docker-compose.yml -f docker/faux.yml up --build     (ou : lancer.bat faux)
 services:
   ollama:
     image: !reset null

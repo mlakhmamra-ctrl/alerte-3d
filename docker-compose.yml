@@ -36,7 +36,7 @@ services:
       test: ["CMD", "ollama", "list"]
       interval: 10s
       retries: 12
-    # Carte NVIDIA (optionnel, beaucoup plus rapide) : lancer.bat gpu (fichier docker-compose.gpu.yml), ou décommentez la ligne suivante
+    # Carte NVIDIA (optionnel, beaucoup plus rapide) : lancer.bat gpu (fichier docker/gpu.yml), ou décommentez la ligne suivante
     # deploy: { resources: { reservations: { devices: [ { driver: nvidia, count: all, capabilities: [gpu] } ] } } }
 
   ollama-pull:     # télécharge les modèles au premier lancement (~6 Go), puis ne refait rien

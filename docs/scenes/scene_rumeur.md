@@ -8,14 +8,14 @@ n'est recalculée pendant le rejeu.
 
 | Scène | Lancement | Ce qu'on voit |
 |---|---|---|
-| **1. Par les yeux d'Adam** | `lancer_agent.bat` | ce qu'Adam voit et croit, avec une explication à chaque nouvelle décision |
-| **2. Vue générale** | `lancer_prof.bat` | tout le quartier, avec sept moments expliqués : Adam, Inès et Maya |
+| **1. Par les yeux d'Adam** | `scripts/scene.bat agent` | ce qu'Adam voit et croit, avec une explication à chaque nouvelle décision |
+| **2. Vue générale** | `scripts/scene.bat 30` | tout le quartier, avec sept moments expliqués : Adam, Inès et Maya |
 
 Docker et le LLM ne sont pas nécessaires. Il faut Python avec `websockets`, et Godot 4. Les programmes cherchent
 `Godot_v4.7.2-stable_win64.exe` dans le dossier qui contient le projet.
 
 **Touches :** Espace (continuer ou mettre en pause), + / − (vitesse), R (recommencer), V (changer de vue). Par les yeux
-d'un habitant, clic droit + glisser permet de regarder autour. `lancer_agent.bat A07` suit Maya, mais seul Adam a des
+d'un habitant, clic droit + glisser permet de regarder autour. `scripts/scene.bat agent A07` suit Maya, mais seul Adam a des
 tests.
 
 ## 1. La simulation

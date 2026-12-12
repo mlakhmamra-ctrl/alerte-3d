@@ -5,7 +5,7 @@ Trois niveaux de données, sur le modèle bronze / argent / or :
   - or     : les tables d'analyse (runs, par_config, habitants, par_profil, diffusion_minute, volume) et rapport_spark.md.
 
   spark-submit analyse_spark.py [--sortie /data/spark] [--sans-parquet] [dossier ...]      (par défaut /data/runs /data/etude)
-Dans Docker : lancer_spark.bat batch   (ou docker compose --profile spark-batch run --rm spark-batch)
+Dans Docker : scripts/spark.bat batch   (ou docker compose --profile spark-batch run --rm spark-batch)
 
 Même lecture que tools/analyse_runs.py et tools/etude_parametres.py (bilan run.end, profils de run.start), mais
 distribuée : chaque fichier est lu en parallèle, les jointures et agrégations se répartissent sur les cœurs disponibles.

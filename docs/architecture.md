@@ -1,7 +1,8 @@
 # ALERTE 3D : architecture et choix techniques
 
 Ce document explique le projet en français simple : ce que l'on simule, comment les morceaux s'assemblent,
-pourquoi chaque technologie est là, et ce qui reste à faire. Les commandes pour lancer sont dans le [README](../README.md).
+pourquoi chaque technologie a été choisie (options envisagées, décision, mesures), et ce qui reste à faire.
+Les commandes pour lancer sont dans le [README](../README.md), la synthèse dans le [rapport technique](rapport_technique.md).
 
 ## 1. La lecture choisie : ESSAIM appliqué à ALERTE
 
@@ -10,14 +11,14 @@ choisit un nouveau nid). on a essayé de remplacer la logique « abeille » par 
 La fiche ALERTE donne justement une décision collective humaine : pendant une crue, les voisins doivent choisir
 **s'ils partent, quand, par où et vers quel refuge**, sans que personne ne commande.
 
-| idée ESSAIM (abeilles) | ce que ça devient dans ALERTE (humains) |
-|---|---|
-| sites de nid possibles | deux refuges : l'**École des Tilleuls** (proche, 7 places, mais en zone basse : c'est le piège) et le **Gymnase des Hauteurs** (rive nord, 12 places, le bon choix) |
-| éclaireuses qui visitent les sites | habitants qui observent l'eau devant chez eux, appellent le poste municipal, lisent les messages |
-| danse pour recruter | messages entre voisins (relais, observation, correction), qui changent ce que l'autre croit |
-| quorum, puis départ de l'essaim | chacun part quand **son** seuil est atteint : une confirmation, deux, ou de l'eau vue de ses yeux |
-| décision irréversible | partir (on ne revient pas chercher ses affaires) et arriver dans un refuge |
-| information trompeuse | la rumeur « Pont Central fermé » (vraie ou fausse selon le scénario) |
+| idée ESSAIM (abeilles)             | ce que ça devient dans ALERTE (humains)                                                                                                                                          |
+| ----------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| sites de nid possibles              | deux refuges : l'**École des Tilleuls** (proche, 7 places, mais en zone basse : c'est le piège) et le **Gymnase des Hauteurs** (rive nord, 12 places, le bon choix) |
+| éclaireuses qui visitent les sites | habitants qui observent l'eau devant chez eux, appellent le poste municipal, lisent les messages                                                                                  |
+| danse pour recruter                 | messages entre voisins (relais, observation, correction), qui changent ce que l'autre croit                                                                                       |
+| quorum, puis départ de l'essaim    | chacun part quand **son** seuil est atteint : une confirmation, deux, ou de l'eau vue de ses yeux                                                                           |
+| décision irréversible             | partir (on ne revient pas chercher ses affaires) et arriver dans un refuge                                                                                                        |
+| information trompeuse               | la rumeur « Pont Central fermé » (vraie ou fausse selon le scénario)                                                                                                          |
 
 Pourquoi cette lecture : elle respecte la fiche (mêmes 12 habitants, mêmes contacts, mêmes hypothèses H1 à H4) et
 garde l'esprit de l'essaim (pas de chef, information locale, convergence vers un choix commun). Les humains ne suivent
@@ -31,33 +32,49 @@ faits justes ; `common_context_avg` est sa moyenne sur tout le run.
 
 ## 2. Schéma général
 
+Le schéma montre les **composants** (cases simples), les **lieux de stockage** (cases en double trait) et les
+**flux** : appels HTTP et SQL, événements Kafka et WebSocket, écritures sur disque.
+
 ```
-        ┌──────────────────────────── docker compose ────────────────────────────────┐
-        │                                                                             │
-        │   ┌──────────┐   HTTP (JSON)   ┌──────────────────────┐                     │
-        │   │  ollama  │ ◄─────────────► │  sim  (Python)       │                     │
-        │   │ qwen 7b  │                 │  - monde : crue, rues│                     │
-        │   │ qwen 0.5b│                 │  - 12 habitants      │ ──► data/runs/*.jsonl (historique, rejeu)
-        │   │ embed    │                 │  - RAG + mémoire     │                     │
-        │   └──────────┘                 └───────┬──────▲───────┘                     │
-        │                         alerte.events  │      │ alerte.commands             │
-        │                                 ┌──────▼──────┴───────┐                     │
-        │                                 │  kafka (KRaft)      │ ── alerte.dlq       │
-        │                                 └──────┬──────▲───────┘   (événements       │
-        │                                        │      │            non conformes)   │
-        │                                 ┌──────▼──────┴───────┐                     │
-        │                                 │  gateway (Python)   │ calcule les         │
-        │                                 │  valide + WebSocket │ indicateurs en flux │
-        │                                 └──────┬──────▲───────┘                     │
-        └────────────────────────────────────────┼──────┼─────────────────────────────┘
-                                   ws://127.0.0.1:8765  │ commandes (alerte, rumeur, pause…)
-                                        ┌────────▼──────┴───────┐
-                                        │  Godot 4 (sur le PC)  │  scène 3D, inspecteur d'agent,
-                                        │                       │  panneau d'indicateurs
-                                        └───────────────────────┘
+ ┌─ dans Docker (docker compose) ──────────────────────────────────────────────────────────────────┐
+ │                                                                                                 │
+ │  ┌─────────────────┐  HTTP JSON   ┌───────────────────────────┐   SQL   ╔════════════════════╗  │
+ │  │ ollama          │ ◄──────────► │ sim  (Python, asyncio)    │ ──────► ║ PostgreSQL         ║  │
+ │  │ qwen2.5 7b, 0.5b│  ou API      │ monde : crue, rues        │ ◄────── ║ + pgvector         ║  │
+ │  │ nomic-embed-text│  compatible  │ 100 habitants, dont 20 LLM│   RAG   ║ mémoire, messages, ║  │
+ │  └─────────────────┘  OpenAI      │ graphe LangGraph          │         ║ corpus (port 5440) ║  │
+ │  ╔═════════════════╗              └──┬───────────▲─────────┬──┘         ╚════════════════════╝  │
+ │  ║ volume ollama   ║                 │           │         │ chaque événement                   │
+ │  ║ (modèles)       ║   alerte.events │           │         ▼                                    │
+ │  ╚═════════════════╝                 │           │     ╔══════════════════════════════╗         │
+ │                                      ▼           │     ║ data/runs/<run_id>.jsonl     ║         │
+ │                    ╔═════════════════════════════╧═╗   ║ historique complet, rejeu    ║         │
+ │                    ║ Kafka (KRaft, 1 broker, 24 h) ║   ╚══════════════════════════════╝         │
+ │                    ║ alerte.events                 ║                                            │
+ │                    ║ alerte.commands               ║                                            │
+ │                    ║ alerte.indicators             ║                                            │
+ │                    ║ alerte.dlq   alerte.spark     ║                                            │
+ │                    ╚══╤═══════════════▲════════╤═══╝                                            │
+ │                       ▼               │        ▼                                                │
+ │  ┌────────────────────────────────┐   │   ┌──────────────────────────────┐                      │
+ │  │ gateway (Python)               ├───┘   │ spark-flux (optionnel)       │                      │
+ │  │ valide le contrat, sinon → dlq │       │ fenêtres de 10 s             │                      │
+ │  │ indicateurs → alerte.indicators│       │ → alerte.spark               │                      │
+ │  └──────────┬───────────▲─────────┘       └──────────────────────────────┘                      │
+ └─────────────┼───────────┼───────────────────────────────────────────────────────────────────────┘
+   WebSocket   │           │  commandes : alerte, rumeur, pont, réseau, pause, mode, relance
+   :8765       ▼           │
+ ┌─────────────────────────┴──┐       Après le run, tout se relit depuis les JSONL :
+ │ Godot 4 (sur le PC)        │       analyse/index.html, tools/*.py (rejeu, explications),
+ │ scène 3D, inspecteur,      │       spark-batch ──► data/spark/ (Parquet, rapport),
+ │ indicateurs, commandes     │       postgres/02_charger.sql ──► PostgreSQL
+ └────────────────────────────┘
 ```
 
+Les topics et le schéma de chaque message sont dans le [contrat d'événements](evenements.md).
+
 Le chemin d'une décision :
+
 1. L'eau monte (`flood.update`). Karim (A04) voit 12 cm d'eau devant chez lui.
 2. La simulation construit son « prompt » : sa situation, ses derniers messages, ses souvenirs, les documents retrouvés par le RAG.
 3. Ollama répond en JSON : croyances, risque, action (`partir`), itinéraire (`passage_hauteurs`), justification, message aux contacts.
@@ -65,17 +82,147 @@ Le chemin d'une décision :
 5. La passerelle lit Kafka, vérifie le schéma, met à jour les indicateurs et envoie tout à Godot.
 6. Godot fait marcher le personnage, dessine l'impulsion du message vers Maya et Nora, et met à jour le panneau.
 
-## 3. Les technologies, et pourquoi chacune
+## 3. Les choix techniques : options, décision, mesures
 
-| techno | rôle ici | pourquoi |
+Pour chaque choix : les options envisagées, la décision retenue, puis les mesures qui l'appuient. Les mesures viennent
+des runs enregistrés, des tests ou des bancs du projet. La source est indiquée à chaque fois. Quand une mesure manque,
+c'est dit.
+
+### 3.1 Le transport des événements : Kafka et une passerelle
+
+| option | pour | contre |
 |---|---|---|
-| **Docker / docker compose** | lance Kafka, Ollama, la simulation et la passerelle avec une seule commande | même environnement sur tous les PC, rien à installer à part Docker et Godot |
-| **Kafka 3.8 (mode KRaft)** | le « fil » de tous les événements (exigence C1) | découple la simulation de l'affichage ; plusieurs lecteurs possibles (Godot, analyse) ; on peut relire le flux. KRaft = pas besoin de Zookeeper |
-| **Ollama** | serveur de modèles LLM en local | gratuit, hors ligne, pas de quota, les données ne sortent pas du PC ; API HTTP simple ; sait forcer une sortie JSON qui suit un schéma |
-| **Python 3 (asyncio)** | la simulation : monde, agents, RAG, horloge | asyncio permet à 12 agents de « penser » en parallèle pendant que l'eau continue de monter (mode async) |
-| **aiokafka, httpx, websockets** | bibliothèques Python pour Kafka, HTTP (Ollama) et WebSocket | asynchrones, légères |
-| **Godot 4** | la simulation finale en 3D (exigences D1 à D3) | moteur 3D libre ; GDScript est simple ; WebSocket intégré. Il tourne **hors Docker** car il a besoin de la carte graphique et d'une fenêtre |
-| **nomic-embed-text** | transforme les documents et les souvenirs en vecteurs pour le RAG hybride (pgvector) | petit modèle d'embeddings disponible dans Ollama |
+| WebSocket direct, de la simulation vers Godot | le plus simple, un seul saut | un seul lecteur ; pas de relecture ; un Godot lent ou fermé bloque ou perd des événements |
+| Redis pub/sub | léger | pas de rétention : un abonné absent perd les messages |
+| **Kafka (KRaft) + passerelle WebSocket** | plusieurs lecteurs indépendants, rétention, relecture, ordre garanti dans un topic | un conteneur de plus ; Godot ne parle pas Kafka, d'où la passerelle |
+
+**Décision : Kafka**, avec une passerelle qui valide chaque événement et le relaie à Godot en WebSocket.
+
+**Mesures :**
+- **Volume.** Le run à 100 habitants (`data/runs/scene_rumeur_100.jsonl`) produit **8 967 événements** en 1 h 25
+  (taille moyenne 1,9 Ko). Le pic est de **358 événements dans la même seconde**, vers 09:16 : des rues sont inondées
+  et des dizaines d'habitants observent l'eau et recalculent leur trajet en même temps. Avec un WebSocket direct, Godot
+  devrait absorber ce pic à son rythme. Kafka le garde en tampon.
+- **Plusieurs lecteurs sans toucher à la simulation.** Le streaming Spark (`spark/flux_spark.py`) lit `alerte.events`
+  comme un consommateur de plus : la simulation ignore qu'il existe (aucune mention de Spark dans `sim/`). Il s'arrête et reprend grâce à son checkpoint
+  ([spark.md](spark.md)).
+- **Robustesse.** Un événement non conforme part dans `alerte.dlq` sans arrêter la chaîne. Les tests unitaires vérifient
+  que la validation rejette un type ou une version inconnus ([genie_logiciel.md](genie_logiciel.md)).
+- **Pas mesuré :** la latence ajoutée par Kafka et la passerelle. Elle est faible devant celle d'un appel LLM (plusieurs
+  secondes), mais nous ne l'avons pas chiffrée.
+
+### 3.2 Le mode d'exécution : asynchrone par défaut, synchrone pour les expériences
+
+| option | ce que ça veut dire |
+|---|---|
+| **async** | l'horloge simulée avance avec le temps réel (× `TIME_SCALE`). Pendant qu'un LLM réfléchit, l'eau monte |
+| **sync** | pas fixes de 30 s simulées. L'horloge attend que tous les habitants aient décidé, même le plus lent |
+
+**Décision : `MODE=async` par défaut**, parce que c'est le plus réaliste : la lenteur à décider a un coût. **`sync` pour
+les expériences et les scènes analysées**, parce qu'il est reproductible et ne pénalise pas un modèle lent.
+
+**Mesures** (runs locaux avec au moins une décision LLM, relevé du 12 décembre 2026, médianes par run) :
+
+| mode | runs | décisions LLM par agent LLM et par run | latence moyenne d'un appel | latence p95 |
+|---|---:|---:|---:|---:|
+| async | 58 | **1,1** | 24 s | 41 s |
+| sync | 12 | **5,9** | 31 s | 57 s |
+
+- En async, un agent LLM décide **environ 5 fois moins souvent** : pendant un appel, le monde continue, et un habitant
+  qui marche déjà ou qui est à l'abri ne rappelle plus le modèle. C'est l'effet de la latence que l'exigence C5 demande
+  de montrer.
+- Le prix du mode sync est le temps réel : la scène à 100 habitants, en sync, a duré **1 h 25 pour 1 h simulée**.
+- **Reproductibilité :** en sync, un run 100 % règles donne **exactement** les mêmes événements pour la même graine. Quatre
+  scénarios sont vérifiés à chaque push par empreinte SHA-256 (`tests/test_reproductibilite.py`).
+- **Limite :** ces runs mélangent plusieurs modèles, réglages et versions du code. Ils montrent l'ordre de grandeur, pas
+  une comparaison contrôlée. Une comparaison à graine, modèle et scénario fixes reste à faire.
+
+### 3.3 Le moteur des habitants : règles pour la majorité, LLM pour ceux qui doivent juger
+
+| option | pour | contre |
+|---|---|---|
+| tous les habitants avec un LLM | le plus « riche » | coût et latence multipliés par le nombre d'habitants ; impossible en temps réel sur un seul GPU |
+| tous à règles | rapide, reproductible | ne modélise pas la crédulité, la reformulation, l'erreur |
+| **hybride : règles + LLM** | le LLM là où il apporte quelque chose | deux moteurs à maintenir |
+
+**Décision : hybride**, 20 habitants LLM sur 100 par défaut (les 4 de la fiche dont le rôle demande de juger, plus 16
+voisins), les 80 autres à règles explicites. Un habitant LLM qui échoue repasse sur ses règles.
+
+**Mesures :**
+- **Capacité du GPU.** Sur une RTX 5070 Laptop 8 Go avec Godot ouvert, Ollama traite environ **45 appels par minute**.
+  20 agents LLM en demandent au plus 33 en démo accélérée (`docker/demo.yml`). Avec 100 agents LLM, la demande serait
+  environ 5 fois plus forte et dépasserait largement ce que le GPU peut traiter.
+- **Coût.** La scène à 100 habitants a fait **334 appels LLM** pour les 20 agents LLM ; les 80 agents à règles n'en font
+  aucun.
+- **Baseline.** `LLM_AGENTS=none` donne une population 100 % règles. C'est la référence de l'étude des paramètres
+  (105 runs, [analyse_parametres.md](analyse_parametres.md)).
+
+### 3.4 Les modèles : qwen2.5 7b et 0.5b, en local avec Ollama
+
+| option | pour | contre |
+|---|---|---|
+| API distante (Groq, OpenRouter…) | rien à installer, gros modèles | quotas, données envoyées dehors, dépend d'Internet le jour de la soutenance |
+| **Ollama en local** | gratuit, hors ligne, sortie JSON forcée par un schéma | limité par la mémoire vidéo |
+| deux familles différentes | | l'écart mesuré viendrait de la famille autant que de la taille |
+| **deux tailles d'une même famille** | l'écart vient de la taille | |
+
+**Décision : Ollama en local, `qwen2.5:7b` (grand) et `qwen2.5:0.5b` (petit).** Les API restent possibles
+(`lancer.bat api`, `LLM_BACKENDS`) : elles ont servi pour une partie des runs.
+
+**Mesures** (RTX 5070 Laptop, 8 Go de mémoire vidéo) :
+- Avec `qwen2.5:1.5b` comme petit modèle à la place du 0.5b, la mémoire vidéo déborde : le 7b tombe de **41 à 3 tokens/s**.
+- Le 0.5b produit plus de croyances sans source que le 7b : **13 sur 28 décisions contre 3 sur 36**, sur le même run.
+  L'écart entre les deux tailles (exigence A5) est donc visible.
+- Réglages GPU (`docker/gpu.yml`) : 3 appels en parallèle, Flash Attention et cache KV en q8 donnent **111 appels par
+  minute contre 66** avec les réglages du processeur (2 en parallèle, cache f16).
+- Démo accélérée : latence moyenne **5,7 s** (p95 11 s) par appel.
+
+### 3.5 La mémoire et le RAG : PostgreSQL avec pgvector
+
+| option | pour | contre |
+|---|---|---|
+| mémoire en RAM dans la simulation | simple, rapide | perdue en fin de run ; impossible à interroger de l'extérieur |
+| base vectorielle dédiée (Chroma, FAISS) | recherche par le sens | une base de plus ; pas de SQL pour les jointures entre souvenirs, messages et runs |
+| **PostgreSQL + pgvector** | une seule base pour les trois mémoires, le corpus et les vecteurs ; plein texte en français, index GIN, SQL | un conteneur de plus |
+
+**Décision : PostgreSQL + pgvector** (`MEMOIRE=postgres` par défaut). Si la base ne répond pas, la simulation repasse
+seule en mémoire RAM.
+
+**Mesures** (`sim/eval_rag.py`, détails dans [memoire_postgresql.md](memoire_postgresql.md)) :
+- **Rappel des souvenirs** sur des questions reformulées (8 questions, 69 cas) : un souvenir pertinent est dans les 3
+  premiers dans **90 % des cas avec les mots et le sens, contre 17 % avec les mots seuls**.
+- **Recherche dans le corpus** (13 questions) : recall@3 de 0,76 avec les mots seuls, 0,79 en hybride ; MRR de 0,92 à 0,96.
+- **Coût des embeddings :** un message relayé n'est vectorisé qu'une fois, ce qui évite **60 à 65 %** des calculs.
+- **Limite :** les bancs sont petits. Le poids du sens (0,5) est un premier réglage, pas une optimisation.
+
+### 3.6 L'orchestration de l'agent : LangGraph pour l'ordre des étapes
+
+| option | pour | contre |
+|---|---|---|
+| boucle écrite à la main | aucune dépendance | le chemin suivi n'est ni explicite ni tracé |
+| framework multi-agents (CrewAI, AutoGen…) | beaucoup de fonctions | les agents s'y parlent par le LLM ; ici, les messages, l'heure de remise et les règles sont dans la simulation |
+| **LangGraph** | graphe explicite, arêtes conditionnelles, repli simple | une dépendance de plus |
+
+**Décision : LangGraph**, seulement pour l'ordre des étapes (`observer → se_souvenir → decider → croire / regles → agir`).
+Les étapes restent notre code.
+
+**Mesures :** après l'ajout du graphe, un run 100 % règles en sync donne **les mêmes événements** qu'avant (vérifié
+événement par événement ; les empreintes de `tests/empreintes.json` le surveillent depuis). Chaque `agent.think` enregistre le chemin suivi dans le graphe.
+
+### 3.7 L'historique : un journal JSONL par run
+
+| option | pour | contre |
+|---|---|---|
+| seulement Kafka | déjà là | rétention de 24 h, pas fait pour l'archivage |
+| seulement une base | requêtes faciles | le rejeu dépendrait de la base |
+| **un fichier JSONL par run** (+ chargement possible dans PostgreSQL) | lisible, copiable, versionnable ; c'est la source de vérité | fichiers lourds pour les gros runs |
+
+**Décision : un fichier `data/runs/<run_id>.jsonl` par run**, qui sert au rejeu sans LLM, à l'analyse et aux vidéos.
+
+**Mesures :** le run à 100 habitants pèse 17 Mo. Spark relit **797 Mo, 1 074 348 événements et 220 runs en 95 s**
+([spark.md](spark.md)). Le rejeu ne fait aucun appel LLM : il relit le fichier.
+
+### La passerelle
 
 Pourquoi une **passerelle** entre Kafka et Godot : Godot ne parle pas le protocole Kafka. La passerelle lit Kafka,
 vérifie chaque événement, met les mauvais dans `alerte.dlq`, calcule les indicateurs (B2) et pousse le tout en
@@ -84,22 +231,24 @@ retard, il rattrape l'état.
 
 ## 4. Les agents : qui pense avec un LLM, qui suit des règles
 
-La fiche donne 12 habitants. Quatre raisonnent avec un LLM, huit suivent des règles (exigence A6).
+La fiche donne 12 habitants. Quatre raisonnent avec un LLM, huit suivent des règles (exigence A6). Par défaut, la
+simulation ajoute 88 voisins générés (`N_AGENTS=100`), dont 16 avec un LLM (`LLM_EXTRA=16`) : 20 habitants LLM sur 100.
+Le tableau ci-dessous donne les 12 de la fiche ; le corpus complet est dans [corpus.md](corpus.md).
 
-| id | nom | situation (fiche) | moteur | règle ou raison du choix |
-|---|---|---|---|---|
-| A01 | Lina | accompagne un enfant, prépare un sac | règles | part après une confirmation, avec un temps de préparation long |
-| A02 | Yassine | commerçant, attend une confirmation | règles | il lui faut deux sources concordantes |
-| A03 | Nora | marche lentement, pas d'escaliers | règles | évite le Passage des Hauteurs (escaliers) |
-| **A04** | **Karim** | a déjà vécu une crue | **grand LLM** | doit relier un souvenir (2019) à la situation : raisonnement plus riche |
-| **A05** | **Salma** | vérifie l'émetteur et la date | **grand LLM** | doit juger la fiabilité des messages, repérer les contradictions |
-| **A06** | **Adam** | relie plusieurs groupes, partage vite | **petit LLM** | reformule et relaie : tâche simple, il faut aller vite |
-| A07 | Maya | aide un parent âgé | règles | part seulement avec lui, plus lentement |
-| A08 | Rami | doute des alertes | règles | attend de voir l'eau lui-même |
-| A09 | Inès | travaille au café | règles | veut savoir si le pont est ouvert ; appelle pour vérifier |
-| A10 | Omar | connaît le détour par les hauteurs | règles | prend le Passage si le pont est douteux |
-| **A11** | **Hiba** | suit le groupe, recoupe les messages | **petit LLM** | recoupe quand elle a le temps : tâche moyenne |
-| A12 | Sami | attend une seconde confirmation | règles | deux confirmations avant de partir |
+| id            | nom             | situation (fiche)                     | moteur              | règle ou raison du choix                                                |
+| ------------- | --------------- | ------------------------------------- | ------------------- | ------------------------------------------------------------------------ |
+| A01           | Lina            | accompagne un enfant, prépare un sac | règles             | part après une confirmation, avec un temps de préparation long         |
+| A02           | Yassine         | commerçant, attend une confirmation  | règles             | il lui faut deux sources concordantes                                    |
+| A03           | Nora            | marche lentement, pas d'escaliers     | règles             | évite le Passage des Hauteurs (escaliers)                               |
+| **A04** | **Karim** | a déjà vécu une crue               | **grand LLM** | doit relier un souvenir (2019) à la situation : raisonnement plus riche |
+| **A05** | **Salma** | vérifie l'émetteur et la date       | **grand LLM** | doit juger la fiabilité des messages, repérer les contradictions       |
+| **A06** | **Adam**  | relie plusieurs groupes, partage vite | **petit LLM** | reformule et relaie : tâche simple, il faut aller vite                  |
+| A07           | Maya            | aide un parent âgé                  | règles             | part seulement avec lui, plus lentement                                  |
+| A08           | Rami            | doute des alertes                     | règles             | attend de voir l'eau lui-même                                           |
+| A09           | Inès           | travaille au café                    | règles             | veut savoir si le pont est ouvert ; appelle pour vérifier               |
+| A10           | Omar            | connaît le détour par les hauteurs  | règles             | prend le Passage si le pont est douteux                                  |
+| **A11** | **Hiba**  | suit le groupe, recoupe les messages  | **petit LLM** | recoupe quand elle a le temps : tâche moyenne                           |
+| A12           | Sami            | attend une seconde confirmation       | règles             | deux confirmations avant de partir                                       |
 
 Pourquoi ce partage (exigences A5 et E5) : le **grand modèle** va aux habitants dont le rôle demande de **juger**
 (mémoire, fiabilité). Le **petit modèle** va à ceux qui **transmettent**. Les habitants dont le comportement se résume
@@ -108,13 +257,13 @@ Pourquoi ce partage (exigences A5 et E5) : le **grand modèle** va aux habitants
 
 ### Ce que fait le LLM, et ce que fait le code
 
-| le LLM décide | le code Python garantit |
-|---|---|
-| ce que l'habitant **croit** (pont, refuge, danger) | ce que l'habitant **peut savoir** : il ne lit que les messages déjà arrivés à son heure simulée (C6) |
-| son **niveau de risque** et son **action** (rester, préparer, partir, vérifier, relayer, corriger…) | que l'action est possible (on ne traverse pas 50 cm d'eau, on ne prend pas d'escaliers si on ne peut pas) |
-| son **itinéraire** préféré | le chemin réel (algorithme de Dijkstra sur le plan des rues) et la vitesse de marche |
-| la **justification** et le **message** aux voisins, en langage naturel | la remise du message aux bons contacts, avec un délai |
-| | si la réponse est vide, hors schéma, ou si l'agent « sort de son rôle » (parle comme un assistant) : un incident `llm.incident` est publié et **l'habitant repasse sur ses règles** pour ce tour (A4) |
+| le LLM décide                                                                                                     | le code Python garantit                                                                                                                                                                                              |
+| ------------------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| ce que l'habitant **croit** (pont, refuge, danger)                                                           | ce que l'habitant **peut savoir** : il ne lit que les messages déjà arrivés à son heure simulée (C6)                                                                                                      |
+| son **niveau de risque** et son **action** (rester, préparer, partir, vérifier, relayer, corriger…) | que l'action est possible (on ne traverse pas 50 cm d'eau, on ne prend pas d'escaliers si on ne peut pas)                                                                                                            |
+| son **itinéraire** préféré                                                                               | le chemin réel (algorithme de Dijkstra sur le plan des rues) et la vitesse de marche                                                                                                                                |
+| la **justification** et le **message** aux voisins, en langage naturel                                 | la remise du message aux bons contacts, avec un délai                                                                                                                                                               |
+|                                                                                                                    | si la réponse est vide, hors schéma, ou si l'agent « sort de son rôle » (parle comme un assistant) : un incident `llm.incident` est publié et **l'habitant repasse sur ses règles** pour ce tour (A4) |
 
 ### Le cycle de décision : un graphe LangGraph
 
@@ -168,18 +317,17 @@ quantifiée par défaut d'Ollama). Sur une carte de 8 Go, Godot et le bureau Win
 RTX 5070 Laptop : le 7b tombe alors de 41 à 3 tokens/s. Le 0.5b produit en revanche nettement plus de croyances sans
 source que le 7b (13 sur 28 décisions contre 3 sur 36 sur le même run) : l'écart grand / petit modèle (A5) est plus marqué.
 
-| votre machine | réglage conseillé dans `.env` |
-|---|---|
-| PC portable sans carte graphique, 8 Go de RAM | `LLM_BIG=qwen2.5:1.5b`, `LLM_SMALL=qwen2.5:0.5b`, `LLM_PARALLEL=1` |
-| PC 16 Go de RAM, sans carte graphique | `LLM_BIG=qwen2.5:3b` (le 7b est lent sur processeur) |
-| carte NVIDIA, 8 Go de mémoire vidéo | réglages par défaut (7b et 0.5b), lancés avec `lancer.bat gpu` ; vérifier avec `ollama ps` que tout est en `100% GPU` |
-| carte NVIDIA, 12 Go ou plus | `LLM_SMALL=qwen2.5:1.5b` possible |
+| votre machine                                 | réglage conseillé dans `.env`                                                                                               |
+| --------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------- |
+| PC portable sans carte graphique, 8 Go de RAM | `LLM_BIG=qwen2.5:1.5b`, `LLM_SMALL=qwen2.5:0.5b`, `LLM_PARALLEL=1`                                                        |
+| PC 16 Go de RAM, sans carte graphique         | `LLM_BIG=qwen2.5:3b` (le 7b est lent sur processeur)                                                                          |
+| carte NVIDIA, 8 Go de mémoire vidéo         | réglages par défaut (7b et 0.5b), lancés avec `lancer.bat gpu` ; vérifier avec `ollama ps` que tout est en `100% GPU` |
+| carte NVIDIA, 12 Go ou plus                   | `LLM_SMALL=qwen2.5:1.5b` possible                                                                                             |
 
-**Attention, ça évolue vite.** Les modèles qwen2.5 datent de 2024. Des familles plus récentes existent probablement
-(nouvelles versions de Qwen, Llama, Gemma, Mistral…), et je ne suis pas certain de laquelle est la meilleure
-aujourd'hui pour ce cas. Regardez la bibliothèque officielle sur ollama.com/library avant de figer votre choix.
-Le critère utile pour le rapport : **deux tailles d'une même famille**, pour que la différence mesurée vienne de la
-taille et pas d'autre chose. Changer de modèle = changer deux lignes dans `.env`.
+Les modèles qwen2.5 datent de 2024 et des familles plus récentes existent. Nous avons gardé qwen2.5 parce que toutes
+les mesures du projet ont été faites avec lui. Le critère qui compte : **deux tailles d'une même famille**, pour que la
+différence mesurée vienne de la taille et pas d'autre chose. Changer de modèle = changer deux lignes dans `.env`
+(`LLM_BIG`, `LLM_SMALL`).
 
 ## 6. API ou « vrai » agent IA ?
 
@@ -218,18 +366,19 @@ La crue : le niveau monte de 0 m à 09:10 jusqu'au pic à 10:00 (0,32 m au-dessu
 
 ## 8. Où vivent les données (F3)
 
-| donnée | où | pourquoi |
-|---|---|---|
-| flux d'événements | Kafka, topic `alerte.events` (rétention 24 h) | transport en direct, plusieurs lecteurs |
-| commandes de Godot | Kafka, topic `alerte.commands` | même chemin que le reste, tracé |
-| événements non conformes | Kafka, topic `alerte.dlq` | on les garde pour diagnostiquer (F4) |
-| agrégats Spark par fenêtre | Kafka, topic `alerte.spark` | calculés en direct par Spark Structured Streaming ([spark.md](spark.md)) |
-| analyses de tous les runs | `data/spark/` (Parquet + `rapport_spark.md`) | produites par le job Spark batch, régénérables |
-| état courant du monde | en mémoire dans `sim` (et dernier `world.tick` gardé par la passerelle) | change toutes les 5 s, pas besoin de base |
-| historique des runs | `data/runs/<run_id>.jsonl`, un événement par ligne | simple, lisible, sert au rejeu (E3) et aux analyses (F5) |
-| mémoire des agents | en mémoire dans `sim`, et chaque souvenir est aussi dans les événements | visible dans l'inspecteur Godot (D2) |
-| base de connaissances | `sim/corpus.py` | petite, fixe, versionnée avec le code |
-| modèles | volume Docker `ollama` | téléchargés une seule fois |
+| donnée                      | où                                                                           | pourquoi                                                                 |
+| ---------------------------- | ----------------------------------------------------------------------------- | ------------------------------------------------------------------------ |
+| flux d'événements          | Kafka, topic `alerte.events` (rétention 24 h)                              | transport en direct, plusieurs lecteurs                                  |
+| commandes de Godot           | Kafka, topic `alerte.commands`                                              | même chemin que le reste, tracé                                        |
+| événements non conformes   | Kafka, topic `alerte.dlq`                                                   | on les garde pour diagnostiquer (F4)                                     |
+| agrégats Spark par fenêtre | Kafka, topic `alerte.spark`                                                 | calculés en direct par Spark Structured Streaming ([spark.md](spark.md)) |
+| analyses de tous les runs    | `data/spark/` (Parquet + `rapport_spark.md`)                              | produites par le job Spark batch, régénérables                        |
+| état courant du monde       | en mémoire dans `sim` (et dernier `world.tick` gardé par la passerelle) | change toutes les 5 s, pas besoin de base                                |
+| historique des runs          | `data/runs/<run_id>.jsonl`, un événement par ligne                        | simple, lisible, sert au rejeu (E3) et aux analyses (F5)                 |
+| mémoire des agents (individuelle, partagée, collective) | PostgreSQL + pgvector, schéma `memoire` (`postgres/01_schema.sql`), écrite en direct pendant le run ; repli en RAM dans `sim` | interrogeable en SQL, RAG hybride (mots + sens) ; chaque souvenir est aussi dans les événements, donc visible dans l'inspecteur Godot (D2) |
+| vecteurs des souvenirs | PostgreSQL, table `memoire.vecteur` (pgvector, 768 dimensions) | calculés une fois par contenu, en arrière-plan |
+| base de connaissances (corpus fictif) | `sim/corpus.py`, copiée dans PostgreSQL au démarrage ; lisible dans [corpus.md](corpus.md) | petite, fixe, versionnée avec le code |
+| modèles                     | volume Docker `ollama`                                                      | téléchargés une seule fois                                            |
 
 Le contrat de chaque événement est dans [evenements.md](evenements.md).
 
@@ -247,56 +396,54 @@ et le rejeu donne la même scène.
 
 ## 10. Correspondance avec les exigences du sujet
 
-| exigence | où c'est fait |
-|---|---|
-| A1 mémoire propre | `Agent.mem` (journal daté, 60 entrées max), souvenirs injectés dans le prompt ; visibles dans l'inspecteur |
-| A2 échanges en langage naturel | champ `message` du LLM → `agent.say` → boîte de réception des contacts |
-| A3 deux profils, même situation, décisions différentes | à montrer avec de vrais runs LLM : par exemple envoyer la rumeur à Karim et Salma (`RUMOR_TO=A04,A05`) et comparer leurs justifications |
-| A4 robustesse | schéma JSON, détection de sortie de rôle / posture d'assistant, retour aux règles, `llm.incident` |
-| A5 deux tailles de modèles | `LLM_BIG` / `LLM_SMALL` |
-| A6 agents à règles | 8 habitants à seuils explicites (`sim/agents.py`, `rule_decide`) |
-| B1 définition du contexte commun | section 1 ci-dessus |
-| B2 indicateur en direct | passerelle → panneau de droite dans Godot |
-| B3 l'indicateur distingue deux runs | baseline : `common_context_avg` 0,19 (pont fermé, mairie à 09:10) contre 0,56 (pont ouvert), voir `resultats_baseline_regles.md` |
-| B4 expliquer une variation | à faire avec de vrais runs : le JSONL garde les messages qui précèdent chaque variation |
-| C1 Kafka | `alerte.events`, `alerte.commands`, `alerte.indicators`, `alerte.dlq` |
-| C2 nombre d'agents au lancement | `N_AGENTS` (au-delà de 12, voisins à règles générés) |
-| C3 horloge simulée | `t_sim` dans chaque événement, `Clock` dans `sim/main.py` |
-| C4 sync / async | `MODE` |
-| C5 comparer les modes | à faire avec de vrais runs LLM : c'est la latence du LLM qui fait la différence entre les deux modes |
-| C6 pas d'information du futur | chaque message a une heure de remise ; un habitant ne lit que ce qui est déjà arrivé ; les violations sont comptées (`temporal_violations` dans `run.end`) |
-| D1, D2, D3 | Godot : scène, clic sur un habitant, boutons de commande |
-| E1 baseline à règles | `LLM_AGENTS=none` ; 20 runs déjà faits |
-| E2 au moins 5 runs × 2 configurations | `BATCH=5` ; `tools/analyse_runs.py` avertit s'il manque des runs |
-| E3 rejeu | service `replay`, sans appel LLM |
-| E4 coût | appels, tokens, latence moyenne et p95 dans `run.end` ; l'énergie n'est pas mesurée |
-| E5 répartition des modèles comme levier | changer `LLM_AGENTS`, `LLM_BIG`, `LLM_SMALL` et comparer avec `analyse_runs.py` |
-| F1, F2 RAG | `sim/rag.py`, `sim/eval_rag.py` |
-| F3 données | section 8 |
-| F4 schémas | [evenements.md](evenements.md), validation dans la passerelle, `alerte.dlq` |
-| F5 requêtes reproductibles | `tools/analyse_runs.py` (lit seulement les JSONL) |
-| F6 traçabilité des indicateurs | le panneau montre l'événement source ; le même calcul (`sim/indicators.py`) tourne dans la passerelle et en fin de run |
+| exigence                                                  | où c'est fait                                                                                                                                                     |
+| --------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| A1 mémoire propre                                        | `Agent.mem` (journal daté, 60 entrées max), souvenirs injectés dans le prompt ; visibles dans l'inspecteur                                                    |
+| A2 échanges en langage naturel                           | champ `message` du LLM → `agent.say` → boîte de réception des contacts                                                                                     |
+| A3 deux profils, même situation, décisions différentes | à montrer avec de vrais runs LLM : par exemple envoyer la rumeur à Karim et Salma (`RUMOR_TO=A04,A05`) et comparer leurs justifications                        |
+| A4 robustesse                                             | schéma JSON, détection de sortie de rôle / posture d'assistant, retour aux règles, `llm.incident`                                                            |
+| A5 deux tailles de modèles                               | `LLM_BIG` / `LLM_SMALL`                                                                                                                                        |
+| A6 agents à règles                                      | 80 habitants sur 100 par défaut (8 de la fiche), à seuils explicites (`sim/agents.py`, `rule_decide`)                                                          |
+| B1 définition du contexte commun                         | section 1 ci-dessus                                                                                                                                                |
+| B2 indicateur en direct                                   | passerelle → panneau de droite dans Godot                                                                                                                         |
+| B3 l'indicateur distingue deux runs                       | baseline : `common_context_avg` 0,19 (pont fermé, mairie à 09:10) contre 0,56 (pont ouvert), voir l'annexe de [analyse_parametres.md](analyse_parametres.md)                             |
+| B4 expliquer une variation                                | à faire avec de vrais runs : le JSONL garde les messages qui précèdent chaque variation                                                                         |
+| C1 Kafka                                                  | `alerte.events`, `alerte.commands`, `alerte.indicators`, `alerte.dlq`                                                                                      |
+| C2 nombre d'agents au lancement                           | `N_AGENTS` (100 par défaut, jusqu'à 400) ; `LLM_AGENTS` et `LLM_EXTRA` pour la part de LLM                                                                  |
+| C3 horloge simulée                                       | `t_sim` dans chaque événement, `Clock` dans `sim/main.py`                                                                                                  |
+| C4 sync / async                                           | `MODE`                                                                                                                                                           |
+| C5 comparer les modes                                     | première mesure en section 3.2 (1,1 décision LLM par agent en async contre 5,9 en sync) ; comparaison contrôlée à faire |
+| C6 pas d'information du futur                             | chaque message a une heure de remise ; un habitant ne lit que ce qui est déjà arrivé ; les violations sont comptées (`temporal_violations` dans `run.end`) |
+| D1, D2, D3                                                | Godot : scène, clic sur un habitant, boutons de commande                                                                                                          |
+| E1 baseline à règles                                    | `LLM_AGENTS=none` ; 105 runs dans l'étude des paramètres ([analyse_parametres.md](analyse_parametres.md))                                                     |
+| E2 au moins 5 runs × 2 configurations                    | `BATCH=5` ; `tools/analyse_runs.py` avertit s'il manque des runs                                                                                               |
+| E3 rejeu                                                  | service `replay`, sans appel LLM                                                                                                                                 |
+| E4 coût                                                  | appels, tokens, latence moyenne et p95 dans `run.end` ; l'énergie n'est pas mesurée                                                                            |
+| E5 répartition des modèles comme levier                 | changer `LLM_AGENTS`, `LLM_BIG`, `LLM_SMALL` et comparer avec `analyse_runs.py`                                                                            |
+| F1, F2 RAG                                                | `sim/rag.py`, `sim/eval_rag.py`                                                                                                                                |
+| F3 données                                               | section 8                                                                                                                                                          |
+| F4 schémas                                               | [evenements.md](evenements.md), validation dans la passerelle, `alerte.dlq`                                                                                       |
+| F5 requêtes reproductibles                               | `tools/analyse_runs.py` (lit seulement les JSONL)                                                                                                                |
+| F6 traçabilité des indicateurs                          | le panneau montre l'événement source ; le même calcul (`sim/indicators.py`) tourne dans la passerelle et en fin de run                                        |
 
 ## 11. Écarts avec la fiche, limites, et suite
 
 **Écarts assumés avec la fiche**
-- Les positions de Lina (A01) et Yassine (A02) données par la fiche tombent dans l'emprise de l'école. Elles ont été
-  déplacées juste à côté (A01 en (-44, 36), A02 en (-32, 14)). Les positions d'origine restent dans `pos_fiche`.
-- La fiche parle d'un axe Z ; dans Godot, l'axe vertical est Y. Les coordonnées (x, z) de la fiche sont donc posées au sol,
-  la hauteur venant du terrain. À signaler dans le rapport.
+
+- Les positions de Lina (A01) et Yassine (A02) données par la fiche tombent dans l'emprise de l'école. Elles ont été déplacées juste à côté (A01 en (-44, 36), A02 en (-32, 14)). Les positions d'origine restent dans `pos_fiche`.
+- La fiche parle d'un axe Z ; dans Godot, l'axe vertical est Y. Les coordonnées (x, z) de la fiche sont donc posées au sol, la hauteur venant du terrain. À signaler dans le rapport.
 - Le réseau de contacts de la fiche est orienté (Lina écrit à Salma, mais Salma n'écrit pas à Lina) : il est gardé tel quel.
 
 **Limites honnêtes**
-- **De vrais modèles ont été utilisés** : Ollama en local et des API distantes. 97 runs contiennent des décisions d'un
-  LLM. Ils ont montré des réponses lentes ou invalides et des actions sans effet : voir
+
+- **De vrais modèles ont été utilisés** : Ollama en local et des API distantes. 97 runs contiennent des décisions d'un LLM. Ils ont montré des réponses lentes ou invalides et des actions sans effet : voir
   [bilan_problemes.md](bilan_problemes.md). Le faux LLM ne sert qu'aux tests.
-- Le rendu 3D fonctionne avec une carte graphique (Vulkan, vidéos enregistrées en 1600 × 900). La fluidité en direct
-  n'a pas été mesurée : pendant un enregistrement, Godot ne tourne pas en temps réel.
-- L'étude des paramètres ne porte que sur des runs à règles. La comparaison LLM / règles est trop petite pour conclure
-  (3 runs LLM et 5 runs à règles par condition). Les comparaisons grand / petit modèle et sync / async restent à faire.
+- Le rendu 3D fonctionne avec une carte graphique (Vulkan, vidéos enregistrées en 1600 × 900). La fluidité en direct n'a pas été mesurée : pendant un enregistrement, Godot ne tourne pas en temps réel.
+- L'étude des paramètres ne porte que sur des runs à règles. La comparaison LLM / règles est trop petite pour conclure --(3 runs LLM et 5 runs à règles par condition). Les comparaisons grand / petit modèle et sync / async restent à faire.
 - L'énergie n'est pas mesurée (E4 la demande « quand elle est mesurable »).
 
 **Suite conseillée**
+
 1. Mieux décrire les actions dans le prompt, puis comparer plusieurs graines avec et sans rumeur (nouvelle expérience).
 2. Faire les lots : 5 runs × (règles seules / LLM) × (09:10 / 09:30) × (sync / async), puis `analyse_runs.py`.
 3. Pour B4, choisir une forte variation de `common_context` et raconter les messages qui l'ont précédée (le JSONL les contient).

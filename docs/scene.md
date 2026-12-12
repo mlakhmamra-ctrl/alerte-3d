@@ -59,8 +59,8 @@ dans l'état de l'habitant est **ignorée sans erreur**, et l'outil la signale p
 
 Une seule simulation (`data/runs/scene_rumeur.jsonl`, run `91790093`), montrée de deux façons :
 
-- **par les yeux d'un habitant** (`lancer_agent.bat`) : Adam, avec une explication à chaque nouvelle décision ;
-- **en vue générale expliquée** (`lancer_prof.bat`) : sept moments, avec Adam, Inès et Maya.
+- **par les yeux d'un habitant** (`scripts/scene.bat agent`) : Adam, avec une explication à chaque nouvelle décision ;
+- **en vue générale expliquée** (`scripts/scene.bat 30`) : sept moments, avec Adam, Inès et Maya.
 
 Guide complet et résultats des tests : [docs/scenes/scene_rumeur.md](scenes/scene_rumeur.md).
 

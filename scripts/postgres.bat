@@ -1,10 +1,10 @@
 @echo off
 rem Mémoire individuelle, partagée et collective des habitants dans PostgreSQL (voir docs/memoire_postgresql.md).
 rem C'est la base de la simulation (service postgres du docker compose, avec pgvector) : port 5440, mot de passe « alerte ».
-rem   lancer_postgres.bat           démarre la base, charge les runs de démonstration s'il le faut, ouvre psql
-rem   lancer_postgres.bat reset     recrée le schéma et recharge les runs de démonstration (efface aussi les runs en direct)
+rem   scripts\postgres.bat           démarre la base, charge les runs de démonstration s'il le faut, ouvre psql
+rem   scripts\postgres.bat reset     recrée le schéma et recharge les runs de démonstration (efface aussi les runs en direct)
 chcp 65001 >nul
-cd /d "%~dp0"
+cd /d "%~dp0.."
 set PGHOST=localhost
 set PGPORT=5440
 set PGUSER=postgres

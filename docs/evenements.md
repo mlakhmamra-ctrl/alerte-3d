@@ -7,6 +7,18 @@ s'il ne respecte pas ce contrat, il part dans le topic `alerte.dlq` et n'arrête
 **Version** : le champ `schema` vaut `alerte.event/1`. Si on change un champ obligatoire, on passe à `alerte.event/2`
 et la passerelle accepte les deux pendant la transition (liste `SCHEMAS`).
 
+## Topics Kafka
+
+Les cinq topics sont créés au démarrage par le service `kafka-init` (`docker-compose.yml`). Rétention : 24 h.
+
+| topic | producteur | consommateurs | clé | contenu |
+|---|---|---|---|---|
+| `alerte.events` | `sim` (et `replay`) | `gateway`, `spark-flux` | `run_id` | tous les événements du monde et des habitants, au format ci-dessous |
+| `alerte.commands` | `gateway` (reçues de Godot ou de la page admin par WebSocket) | `sim` | aucune | commandes JSON (section « Commandes ») |
+| `alerte.indicators` | `gateway` | lecteurs externes (analyse) ; Godot les reçoit aussi par WebSocket | `run_id` | événements `indicator` (section « Indicateurs ») |
+| `alerte.dlq` | `gateway` | diagnostic | aucune | les messages de `alerte.events` qui ne respectent pas le contrat, tels quels |
+| `alerte.spark` | `spark-flux` | lecteurs externes | `run_id` | agrégats par fenêtre de 10 s (section « Agrégats Spark ») |
+
 ## Enveloppe (commune à tous les événements)
 
 | champ | type | sens |
@@ -98,3 +110,17 @@ Valeurs : `safe` et `safe_pct` (à l'abri), `departed`, `depart_delay_avg` (minu
 `exact_bridge`, `exact_refuge`, `exact_danger` (part qui a juste sur chaque fait), `common_context` et
 `common_context_avg` (voir architecture, section 1), `messages` (par type), `verified`, `rumor_relays_before_correction`,
 `rumor_corrected`, `refuge_load`, `blocked`, `wet_avg_min` (minutes passées dans l'eau, en moyenne), `truth`.
+
+### Agrégats Spark (`alerte.spark`)
+
+Publiés par `spark/flux_spark.py`, une ligne JSON par run et par fenêtre de 10 s de temps réel (champ `t_proc`). Une
+fenêtre est republiée chaque fois qu'elle change (mode `update`), jusqu'à 30 s après sa fin (filigrane).
+
+| champ | sens |
+|---|---|
+| `debut`, `fin` | bornes de la fenêtre (temps réel) |
+| `run_id` | le run |
+| `evenements`, `messages`, `departs`, `arrivees`, `victimes` | nombre d'événements de chaque sorte dans la fenêtre |
+| `decisions_llm`, `incidents_llm` | décisions prises par un LLM, incidents LLM |
+| `niveau_eau_max` | niveau d'eau maximal vu dans la fenêtre (m) |
+| `heure_simulee` | heure simulée atteinte (`HH:MM`) |

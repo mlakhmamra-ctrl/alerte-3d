@@ -133,7 +133,7 @@ faudra la corriger dans une nouvelle version, puis refaire une expérience. La s
 
 ## 5. Rejouer la scène et refaire la vidéo
 
-Pour rejouer la scène, lancez `lancer_prof_100.bat`. Espace sert à continuer. Docker et le LLM ne sont pas nécessaires.
+Pour rejouer la scène, lancez `scripts/scene.bat`. Espace sert à continuer. Docker et le LLM ne sont pas nécessaires.
 
 La vidéo utilisée est `alerte3d_rumeur_100_vue_generale.avi` (5 min 57 s). Elle est trop lourde pour le dépôt. Pour la
 refaire :

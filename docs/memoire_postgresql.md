@@ -6,7 +6,7 @@ permet de la partager entre habitants, de la protéger et de l'interroger avec d
 (`data/runs/<run_id>.jsonl`) peuvent aussi y être chargés.
 
 ```
-lancer_postgres.bat          crée la base « alerte », charge deux runs, ouvre psql
+scripts/postgres.bat         crée la base « alerte », charge deux runs, ouvre psql
 postgres/01_schema.sql       tables, déclencheurs, fonctions, droits
 postgres/02_charger.sql      charge un run JSONL (100 % SQL)
 postgres/03_demo.sql         la démo : 11 étapes de requêtes commentées
@@ -44,8 +44,8 @@ Idées clés à expliquer :
 
 ## Lancer
 
-Double-cliquer `lancer_postgres.bat` : il démarre le service `postgres` du docker compose (pgvector, port 5440,
-mot de passe `alerte`), charge les deux runs d'exemple s'ils n'y sont pas (`lancer_postgres.bat reset` pour repartir de zéro,
+Lancer `scripts/postgres.bat` : il démarre le service `postgres` du docker compose (pgvector, port 5440,
+mot de passe `alerte`), charge les deux runs d'exemple s'ils n'y sont pas (`scripts/postgres.bat reset` pour repartir de zéro,
 ce qui efface aussi les runs écrits en direct), puis ouvre psql :
 
 ```
@@ -109,7 +109,7 @@ Ces mécanismes sont dans la base seulement ; la simulation Python garde son oub
 Avec `docker compose up`, un service **postgres** (image `pgvector/pgvector:pg16`, port 5440, mot de passe `alerte`) démarre
 avec le reste. La simulation y crée le schéma s'il manque, copie les documents du quartier et leurs embeddings, puis, pendant
 chaque run, écrit en direct le journal de chaque habitant, les messages, leurs réceptions (avec l'heure de lecture), les
-croyances et l'état réel du monde. C'est la même base que la démo : pgAdmin et `lancer_postgres.bat` voient aussi les runs en direct.
+croyances et l'état réel du monde. C'est la même base que la démo : pgAdmin et `scripts/postgres.bat` voient aussi les runs en direct.
 
 Avant chaque décision, un agent LLM passe par le nœud `se_souvenir` du graphe LangGraph, qui appelle trois fonctions SQL :
 

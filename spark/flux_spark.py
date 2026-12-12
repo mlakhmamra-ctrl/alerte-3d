@@ -9,7 +9,7 @@ Complément de la passerelle, pas un remplaçant : la passerelle calcule les ind
 (contexte commun, convergence...) ; ce job calcule des agrégats par fenêtre de temps, comme on le ferait sur un flux
 beaucoup plus gros réparti entre plusieurs machines. Le checkpoint permet de reprendre là où on s'était arrêté.
 
-  docker compose --profile spark up spark-flux        (ou lancer_spark.bat flux)
+  docker compose --profile spark up spark-flux        (ou scripts/spark.bat flux)
   docker compose logs -f spark-flux                     -> les fenêtres en direct"""
 import os
 

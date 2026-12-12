@@ -35,7 +35,10 @@ data/etude_llm_log.txt
 .pytest_cache/
 .ruff_cache/
 
-# sorties de Spark (tables Parquet, rapport, checkpoints du streaming) : régénérées par lancer_spark.bat
+# sorties de Spark (tables Parquet, rapport, checkpoints du streaming) : régénérées par scripts/spark.bat
 data/spark/
 data/rag_eval_souvenirs.md
 data/runs/batch_*.json
+
+# réglages personnels de l'éditeur
+.vscode/

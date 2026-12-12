@@ -37,7 +37,7 @@ C'est le seul endroit où les habitants pensent et agissent. Le code tourne dans
 | **llm.py** | Le client LLM. Envoie le prompt à Ollama (local) ou à une API compatible OpenAI (Groq…), reçoit un JSON, refuse les réponses hors rôle (« en tant qu'IA… »), compte les appels, tokens et latences. Choisit l'API la moins chargée et passe à la suivante si l'une tombe. |
 | **profiles.py** | Les 12 habitants de la fiche (A01 à A12) avec leur personnalité traduite en chiffres : seuil de risque pour partir, confirmations exigées, confiance dans la mairie et les voisins, temps de préparation, mobilité, contacts. Génère les voisins supplémentaires (N13…) et les foyers. |
 | **world.py** | La géographie : relief, rivière, rues (graphe de nœuds et d'arêtes, calcul du plus court chemin), Pont Central et Passage des Hauteurs, refuges et leurs places, et la crue (niveau d'eau selon l'heure, pour une crue lente, rapide ou éclair). |
-| **corpus.py** | Les 28 documents fictifs du quartier (mairie, plan, retours de la crue de 2019, messages anciens). Certains sont faux ou périmés exprès (`reliable=False`). C'est la base du RAG. |
+| **corpus.py** | Les 28 documents fictifs du quartier (mairie, plan, retours de la crue de 2019, messages anciens). Certains sont faux ou périmés exprès (`reliable=False`). C'est la base du RAG. Lisible dans [corpus.md](corpus.md). |
 | **rag.py** | La recherche dans les documents quand PostgreSQL n'est pas là : recherche par mots (TF-IDF), et par sens (embeddings Ollama) en mode hybride. |
 | **memoire_pg.py** | La mémoire des habitants dans **PostgreSQL** : écrit souvenirs, messages, événements pendant le run, et fait la recherche RAG dans la base (souvenirs, documents, groupe du quartier). Si la base ne répond pas, on revient à `rag.py` en mémoire vive. |
 | **indicators.py** | Calcule les indicateurs de la fiche à partir des événements : à l'abri, délai de départ, contexte commun, convergence, exactitude, rumeurs relayées… Le même fichier sert à la simulation et à la passerelle. |
@@ -87,9 +87,10 @@ Godot **ne décide rien** : il montre ce que la simulation publie.
 |---|---|---|
 | **expliquer_scene.py** | Raconte les décisions d'un habitant suivi avec `SCENE` : ce qu'il savait, pourquoi cette action, pourquoi pas les autres, ce que les règles auraient fait à la place du LLM. Voir [scene.md](scene.md). | `python tools/expliquer_scene.py data/runs/<run>.jsonl A04` |
 | **verifier_causes.py** | Teste les causes d'une décision en changeant une chose à la fois (prompt du LLM, ou profil d'un habitant à règles). | `python tools/verifier_causes.py llm` |
-| **rejouer_3d.py**, **suivi.py** | Rejouent un run dans Godot : par les yeux d'un habitant (`--suivre`) ou en vue générale expliquée (`--explications`). `--film` enregistre une vidéo, et `--avance 09:14` accélère le film jusqu'à cette heure. `--lecture 3` laisse les explications du film trois fois plus longtemps à l'écran. | `lancer_agent.bat`, `lancer_prof.bat` |
+| **rejouer_3d.py**, **suivi.py** | Rejouent un run dans Godot : par les yeux d'un habitant (`--suivre`) ou en vue générale expliquée (`--explications`). `--film` enregistre une vidéo, et `--avance 09:14` accélère le film jusqu'à cette heure. `--lecture 3` laisse les explications du film trois fois plus longtemps à l'écran. | `scripts/scene.bat` |
 | **analyse_runs.py** | Tableau comparatif des runs (une ligne par run, puis moyenne par configuration). | `python tools/analyse_runs.py data/runs` |
 | **etude_parametres.py** | Lance des lots de runs avec des paramètres différents (vitesse de crue, heure de l'alerte…) puis écrit le rapport. | `python tools/etude_parametres.py run` puis `rapport` |
+| **exporter_corpus.py** | Écrit [corpus.md](corpus.md) à partir de `sim/corpus.py` et `sim/profiles.py` (à relancer si le corpus change). | `python tools/exporter_corpus.py` |
 | **fake_ollama.py** | Un **faux** LLM qui imite Ollama avec des réponses simples (et parfois mauvaises exprès). Sert à tester la chaîne sans GPU. Ses résultats ne doivent jamais être présentés comme ceux d'un LLM. | `lancer.bat faux` |
 | Dockerfile.fake | Conteneur du faux LLM. | |
 
@@ -97,8 +98,8 @@ Godot **ne décide rien** : il montre ce que la simulation publie.
 
 | fichier | rôle |
 |---|---|
-| **analyse_spark.py** | Analyse **en lot** de tous les runs avec Spark : lit les JSONL (bronze), les range en Parquet (argent), produit les tables d'analyse et un rapport (or). Lancement : `lancer_spark.bat batch`. |
-| **flux_spark.py** | Analyse **en direct** : lit le flux Kafka pendant la simulation et calcule des totaux par fenêtre de temps (départs, arrivées, victimes, décisions LLM…). Lancement : `lancer_spark.bat flux`. |
+| **analyse_spark.py** | Analyse **en lot** de tous les runs avec Spark : lit les JSONL (bronze), les range en Parquet (argent), produit les tables d'analyse et un rapport (or). Lancement : `scripts/spark.bat batch`. |
+| **flux_spark.py** | Analyse **en direct** : lit le flux Kafka pendant la simulation et calcule des totaux par fenêtre de temps (départs, arrivées, victimes, décisions LLM…). Lancement : `scripts/spark.bat flux`. |
 | **commun.py** | Ce que les deux partagent : la session Spark et le format des événements. |
 
 ## 7. `postgres/` : la mémoire dans la base de données
@@ -127,20 +128,16 @@ Lancement : `python -m pytest` à la racine du projet.
 | **test_spark.py** | Les jobs Spark retrouvent le même bilan que la simulation. (Échoue sous Windows sans `winutils` Hadoop : problème d'installation, pas du code.) |
 | conftest.py | Permet aux tests d'importer les fichiers de `sim/`. |
 
-## 9. Les scripts de lancement (racine)
+## 9. Les scripts de lancement
 
 | fichier | rôle |
 |---|---|
-| **lancer.bat** | Lance tout (Kafka, Ollama, PostgreSQL, simulation, passerelle) avec les modèles sur le processeur. `lancer.bat faux` : avec le faux LLM ; `lancer.bat gpu` : sur la carte NVIDIA. |
-| **lancer_gpu.bat** | Raccourci de `lancer.bat gpu`. |
-| **lancer_api.bat** | Sans Ollama : les agents LLM utilisent seulement les API distantes (Groq…) définies dans `.env`. |
-| **lancer_demo.bat** | Démo accélérée pour une présentation : 09:00 → 10:00 en 12 minutes. |
-| **lancer_agent.bat**, **lancer_prof.bat** | La scène de la rumeur, par les yeux d'Adam ou en vue générale ([guide](scenes/scene_rumeur.md)). |
-| **lancer_prof_100.bat** | La scène à 100 habitants, dont 20 avec un LLM, en vue générale ([guide](scenes/scene_rumeur_100.md)). |
-| **lancer_analyse.bat** | Ouvre `analyse/index.html` dans le navigateur. |
-| **lancer_postgres.bat** | Démarre la base, charge les runs de démo, ouvre psql (`reset` pour tout recréer). |
-| **lancer_spark.bat** | `batch` ou `flux` : les deux jobs Spark. |
-| **lancer.sh** | Équivalent de `lancer.bat` pour Mac et Linux. |
+| **lancer.bat** (racine) | Lance tout (Kafka, Ollama, PostgreSQL, simulation, passerelle). Options : `gpu` (carte NVIDIA), `demo` (temps accéléré ×5), `api` (API distantes, sans Ollama), `faux` (faux LLM de test). |
+| **lancer.sh** (racine) | Équivalent de `lancer.bat` pour Mac et Linux, avec les mêmes options. |
+| **scripts/scene.bat** | Rejoue une scène enregistrée dans Godot, avec ses explications, sans Docker ni LLM : scène à 100 habitants (par défaut), `30` pour la scène à 30, `agent A06` pour suivre un habitant ([scènes](scenes/scene_rumeur_100.md)). |
+| **scripts/analyse.bat** | Ouvre `analyse/index.html` dans le navigateur. |
+| **scripts/postgres.bat** | Démarre la base, charge les runs de démo, ouvre psql (`reset` pour tout recréer). |
+| **scripts/spark.bat** | `batch` ou `flux` : les deux jobs Spark. |
 
 ## 10. Configuration
 
@@ -148,21 +145,20 @@ Lancement : `python -m pytest` à la racine du projet.
 |---|---|
 | **.env.exemple** | Tous les réglages par défaut (nombre d'habitants, modèles, scénario, vitesse, `SCENE`…), commentés. Versionné. |
 | **.env** | **Vos** réglages : remplace les valeurs de `.env.exemple`, contient les clés d'API. Jamais envoyé sur GitHub. Docker ne le relit qu'au (re)démarrage d'un conteneur. |
-| **docker-compose.yml** | Décrit les conteneurs : kafka, ollama, postgres, sim, gateway (et Spark en option). |
-| docker-compose.**gpu**.yml | Variante : Ollama sur la carte NVIDIA. |
-| docker-compose.**api**.yml | Variante : sans Ollama, API distantes seulement. |
-| docker-compose.**fake**.yml | Variante : faux LLM à la place d'Ollama. |
-| docker-compose.**demo**.yml | Variante : temps accéléré pour la démo. |
+| **docker-compose.yml** | Décrit les conteneurs : kafka, ollama, postgres, sim, gateway (et `replay`, Spark en option). |
+| docker/**gpu**.yml | Variante : Ollama sur la carte NVIDIA. |
+| docker/**api**.yml | Variante : sans Ollama, API distantes seulement. |
+| docker/**faux**.yml | Variante : faux LLM à la place d'Ollama. |
+| docker/**demo**.yml | Variante : temps accéléré ×5 pour la démo (avec `gpu.yml`). |
 | **pyproject.toml**, **requirements-dev.txt** | Réglages et outils de qualité (pytest, ruff, radon). |
 | **.github/workflows/qualite.yml** | Intégration continue : à chaque push sur GitHub, analyse du code et tests. |
 | .gitignore, .gitattributes | Ce que git ignore (runs, `.env`…) et les fins de ligne. |
-| .vscode/extensions.json | Extensions conseillées dans VS Code. |
 
 ## 11. `data/` : ce que produisent les runs (pas du code)
 
 | dossier | contenu |
 |---|---|
-| **data/runs/** | Un fichier `<run_id>.jsonl` par run : tous les événements, un par ligne. C'est la donnée de base de toutes les analyses. `exemple_*.jsonl` sont versionnés pour les démos et les tests. |
+| **data/runs/** | Un fichier `<run_id>.jsonl` par run : tous les événements, un par ligne. C'est la donnée de base de toutes les analyses. Trois runs sont versionnés : `exemple_regles_pont_ferme.jsonl` (démos et tests), `scene_rumeur.jsonl` et `scene_rumeur_100.jsonl` (les scènes avec de vrais LLM, avec leurs fichiers d'explications `*_explications.json` et de tests `*_tests_A06.json`). |
 | **data/etude/** | Les lots de runs de l'étude des paramètres, un sous-dossier par configuration (ex. `crue_eclair__alerte_09h10/`). |
 | data/spark/ | Les sorties de Spark (Parquet, rapport). |
 | data/villageois.json | Les réglages enregistrés par la page de gestion (admin). |
@@ -171,13 +167,14 @@ Lancement : `python -m pytest` à la racine du projet.
 
 | fichier | sujet |
 |---|---|
-| architecture.md | L'architecture et les choix techniques |
-| evenements.md | Le contrat de tous les événements (champs, sens) |
-| scene.md | Enregistrer une scène et expliquer les décisions d'un agent |
-| analyse_parametres.md, resultats_baseline_regles.md | Les résultats de l'étude |
+| rapport_technique.md | Le rapport : question, architecture, choix, agents, indicateurs, résultats, limites |
+| architecture.md | Le schéma, les choix techniques justifiés (options, décision, mesures), les agents, le stockage |
+| evenements.md | Le contrat de tous les événements (topics, champs, sens) |
+| corpus.md | Le monde fictif : documents, habitants, événements scénarisés (généré) |
+| analyse_parametres.md | L'étude des paramètres, avec en annexe la première baseline à 12 habitants |
+| scene.md, scenes/ | Enregistrer et expliquer une scène ; les scènes de la rumeur à 30 et à 100 habitants |
 | memoire_postgresql.md | La mémoire et le RAG dans PostgreSQL |
 | spark.md | Spark en lot et en direct |
 | genie_logiciel.md | Tests, qualité, intégration continue |
-| panorama_technique.md | Vue d'ensemble technique |
 | bilan_problemes.md | Problèmes rencontrés, corrections et limites |
 | guide_des_fichiers.md | Ce guide |

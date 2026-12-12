@@ -20,8 +20,8 @@ Spark (3.5.3, image officielle `apache/spark`) est utilisé de deux façons :
 ## Lancer
 
 ```
-lancer_spark.bat batch      # = docker compose --profile spark-batch run --rm spark-batch
-lancer_spark.bat flux       # = docker compose --profile spark up spark-flux   (lancer la simulation à côté)
+scripts/spark.bat batch     # = docker compose --profile spark-batch run --rm spark-batch
+scripts/spark.bat flux      # = docker compose --profile spark up spark-flux   (lancer la simulation à côté)
 docker compose logs -f spark-flux                                             # fenêtres en direct
 ```
 

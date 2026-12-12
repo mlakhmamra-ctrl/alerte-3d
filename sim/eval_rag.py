@@ -63,7 +63,7 @@ async def souvenirs():
     pg = MemoirePG(os.getenv("PG_DSN", "postgresql://postgres:alerte@postgres:5432/alerte"))
     if not await pg.connect(DOCS, kb): print(pg.warn); return
     if not await pg._lire("SELECT 1 FROM memoire.run WHERE run_id = %s", (RUN_BANC,), compter=False):
-        print(f"run {RUN_BANC} absent : chargez-le d'abord (lancer_postgres.bat, ou postgres/02_charger.sql)"); await pg.close(); return
+        print(f"run {RUN_BANC} absent : chargez-le d'abord (scripts/postgres.bat, ou postgres/02_charger.sql)"); await pg.close(); return
     total = 0
     while (n := await pg.vectoriser(128)): total += n                  # tous les souvenirs déjà en base (runs chargés depuis un fichier)
     for q, _ in BANC_SOUVENIRS:                                         # questions rangées pour la démo SQL (postgres/07_demo_embeddings.sql)

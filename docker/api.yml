@@ -1,6 +1,6 @@
 # Variante « API seulement » : les agents LLM pensent avec des API distantes (LLM_BACKENDS sans « local », voir .env.exemple).
 # Ollama n'est ni lancé ni téléchargé (aucun modèle de 6 Go en local) ; le RAG passe en recherche lexicale.
-#   docker compose -f docker-compose.yml -f docker-compose.api.yml up --build     (ou lancer_api.bat)
+#   docker compose -f docker-compose.yml -f docker/api.yml up --build     (ou : lancer.bat api)
 services:
   ollama:
     profiles: [ "ollama" ]

@@ -1,0 +1,275 @@
+# ALERTE 3D : rapport technique
+
+Projet « Mondes Vivants » (5A IABD, thématique ESSAIM). Version rendue : tag `rendu-final`.
+Auteurs : _à compléter (noms du binôme)_.
+
+Ce rapport donne une vue d'ensemble du projet : la question posée, l'architecture, les choix techniques et leurs mesures,
+les agents, les indicateurs, les résultats et les limites. Chaque partie renvoie au document qui la détaille.
+
+## Résumé
+
+Pendant une crue, les habitants d'un quartier fictif, Rive-Claire, doivent décider **sans chef** s'ils partent, quand,
+par où et vers quel refuge. Ils reçoivent les bulletins de la mairie, une rumeur (« le Pont Central est fermé ») et les
+messages de leurs voisins. Par défaut, 100 habitants sont simulés : 20 raisonnent avec un LLM (`qwen2.5` 7b ou 0.5b,
+en local avec Ollama), les 80 autres suivent des règles explicites. Chaque décision passe par un graphe LangGraph. La
+mémoire et le RAG des habitants sont dans PostgreSQL avec pgvector. Tous les événements passent par Kafka et sont
+affichés dans une scène 3D Godot. Chaque run est enregistré et peut être rejoué sans appel à un LLM.
+
+Principaux résultats :
+- **le temps est la ressource rare** : en crue lente, 98 % des habitants atteignent un refuge si l'alerte tombe à 09:01,
+  25 % si elle tombe à 09:20 (105 runs à règles) ;
+- **les victimes sont toujours des personnes qui ne peuvent pas monter à l'étage** ;
+- **les agents LLM sont lents et se trompent de façon instructive** : dans la scène à 100 habitants, 266 des 334
+  décisions LLM sont un « changement d'itinéraire » sans effet, et 3 habitants LLM restent chez eux jusqu'à 10:00 ;
+- **en mode asynchrone, la latence coûte des décisions** : un agent LLM décide environ 5 fois moins souvent qu'en sync.
+
+## 1. La question et sa lecture
+
+La thématique ESSAIM est celle d'un groupe qui prend une **décision collective sans chef**, comme un essaim d'abeilles qui
+choisit un nouveau nid. La fiche ALERTE en donne une version humaine : des voisins qui doivent évacuer pendant une crue.
+
+| idée ESSAIM | dans ALERTE |
+|---|---|
+| sites de nid possibles | les refuges (École des Tilleuls, proche mais en zone basse ; Gymnase des Hauteurs ; trois refuges de plus dans le monde étendu) |
+| éclaireuses | habitants qui observent l'eau, appellent le poste municipal, lisent les messages |
+| danse de recrutement | messages entre voisins : relais, observation, correction |
+| quorum | chacun part quand **son** seuil est atteint : une confirmation, deux, ou l'eau vue de ses yeux |
+| information trompeuse | la rumeur « Pont Central fermé », vraie ou fausse selon le scénario |
+
+**Contexte commun (exigence B1).** Un habitant a le contexte commun s'il a juste sur **trois faits** : l'état du Pont
+Central, le bon refuge (encore accessible) et la réalité du danger. L'indicateur `common_context` est la part des
+habitants qui ont les trois faits justes.
+
+Détails : [architecture.md, section 1](architecture.md). Le monde fictif (documents, habitants, événements scénarisés)
+est décrit dans [corpus.md](corpus.md).
+
+## 2. Architecture
+
+```
+ Ollama (LLM) ◄─HTTP─► sim (Python) ──► Kafka alerte.events ──┬──► gateway ──WebSocket──► Godot 3D
+                        │    ▲                                 │      │   ▲                   │
+                        │    └───────── alerte.commands ◄──────┼──────┼───┴───────────────────┘
+                        ▼                                      │      ├──► alerte.indicators
+                PostgreSQL + pgvector                          │      └──► alerte.dlq (messages invalides)
+                (mémoire, RAG, corpus)                         │
+                        │                                      └──► Spark Streaming ──► alerte.spark
+                        ▼
+                data/runs/*.jsonl ──────────────────────────────────► Spark batch ──► data/spark/ (Parquet)
+```
+
+Le schéma complet, avec les lieux de stockage, est dans [architecture.md, section 2](architecture.md).
+
+| service | rôle |
+|---|---|
+| `sim` | la simulation : crue, rues, habitants, horloge, mémoire |
+| `kafka` | le bus d'événements (mode KRaft, sans Zookeeper) |
+| `gateway` | valide chaque événement, calcule les indicateurs, relaie vers Godot |
+| `ollama` | modèles de langage et d'embeddings, en local |
+| `postgres` | mémoire des habitants et recherche documentaire (pgvector) |
+| `spark-batch`, `spark-flux` | analyse de tous les runs, et agrégats en direct sur le flux |
+| Godot 4 | la vue 3D, sur le PC, hors Docker (il a besoin de la carte graphique) |
+
+**Principes :**
+- **architecture orientée événements** : les services ne s'appellent pas directement, ils publient et consomment des
+  messages Kafka. On peut ajouter un consommateur, comme Spark, sans toucher à la simulation ;
+- **contrat d'événements versionné** `alerte.event/1` ([evenements.md](evenements.md)) : enveloppe commune, champs
+  obligatoires par type, validation dans la passerelle, file de lettres mortes `alerte.dlq` ;
+- **un même code pour les indicateurs** dans la simulation et dans la passerelle : les deux calculs ne peuvent pas diverger ;
+- **tolérance aux pannes** : LLM en échec → règles ; PostgreSQL absent → mémoire en RAM ; API en échec → API suivante.
+
+## 3. Les choix techniques et leurs mesures
+
+Chaque choix est détaillé dans [architecture.md, section 3](architecture.md) : options envisagées, décision, mesures.
+
+| choix | options envisagées | décision | mesure principale |
+|---|---|---|---|
+| transport des événements | WebSocket direct, Redis pub/sub, Kafka | **Kafka + passerelle WebSocket** | 8 967 événements pour le run à 100 habitants, pic de 358 dans la même seconde ; Spark branché sans modifier la simulation |
+| mode d'exécution | async, sync | **async par défaut, sync pour les expériences** | décisions LLM par agent et par run : 1,1 en async contre 5,9 en sync (médianes, 58 et 12 runs) ; runs à règles identiques événement par événement en sync |
+| moteur des habitants | tout LLM, tout règles, hybride | **hybride, 20 LLM sur 100** | le GPU traite environ 45 appels/min ; 20 agents LLM en demandent jusqu'à 33 |
+| modèles | API distantes, Ollama local ; deux familles ou deux tailles | **Ollama, qwen2.5 7b et 0.5b** | 41 → 3 tokens/s si la mémoire vidéo déborde ; croyances sans source : 13/28 décisions (0.5b) contre 3/36 (7b) |
+| mémoire et RAG | RAM, base vectorielle dédiée, PostgreSQL + pgvector | **PostgreSQL + pgvector** | rappel d'un souvenir pertinent dans les 3 premiers : 90 % (mots + sens) contre 17 % (mots seuls) |
+| orchestration de l'agent | boucle maison, framework multi-agents, LangGraph | **LangGraph** pour l'ordre des étapes | runs à règles inchangés après l'ajout du graphe ; chemin tracé dans chaque `agent.think` |
+| historique | Kafka seul, base seule, JSONL | **un JSONL par run** | Spark relit 797 Mo et 1 074 348 événements en 95 s ; rejeu sans LLM |
+
+## 4. Les agents
+
+### Le LLM n'est pas l'agent
+
+Le **modèle** est une fonction : du texte en entrée, du texte en sortie. L'**agent** est le code Python qui l'entoure :
+il observe le monde, se souvient, cherche des documents, appelle le modèle, vérifie la réponse, agit, puis recommence.
+
+### La boucle de décision ([sim/graphe.py](../sim/graphe.py))
+
+```
+START ──► observer ──┬── rien à décider ──────────────────────────────────────► END
+                     ├── agent à règles ──────────────────► regles ──► agir ──► END
+                     └── agent LLM ──► se_souvenir ──► decider ──┬── réponse invalide ──► regles
+                                       (RAG)                     └── réponse valide ──► croire ──► agir
+```
+
+Chaque décision publie le chemin suivi dans le graphe, ce que le RAG a retrouvé et la justification du LLM. On peut
+donc expliquer après coup comment un habitant a décidé : c'est ce que montre l'inspecteur d'agent dans Godot.
+
+### Qui pense avec un LLM
+
+Le **grand modèle** (7b) va aux habitants dont le rôle demande de **juger** : Karim se souvient de la crue de 2019,
+Salma vérifie l'émetteur et la date. Le **petit modèle** (0.5b) va à ceux qui **relaient** : Adam, Hiba. Les habitants
+dont le comportement se résume à un seuil clair restent à **règles**. Au-delà des 12 de la fiche, 16 voisins générés
+ont un LLM. Tout se règle dans `.env` (`LLM_AGENTS`, `LLM_EXTRA`, `LLM_BIG`, `LLM_SMALL`).
+
+### Mémoire
+
+Trois niveaux, dans PostgreSQL ([memoire_postgresql.md](memoire_postgresql.md)) :
+- **individuelle** : le journal de chaque habitant, jamais un souvenir postérieur à l'heure de sa réflexion ;
+- **partagée** : les messages reçus, entrés dans le journal à l'heure où ils sont lus ;
+- **collective** : ce que dit le groupe du quartier, avec ses sources, si l'habitant y est inscrit et que le réseau passe.
+
+Le RAG mêle les **mots** (plein texte en français) et le **sens** (embeddings `nomic-embed-text` dans pgvector).
+
+### Les garde-fous
+
+| le LLM décide | le code garantit |
+|---|---|
+| ce que l'habitant croit (pont, refuge, danger) | ce qu'il **peut** savoir : seulement les messages déjà arrivés à son heure simulée (C6) |
+| son niveau de risque et son action | que l'action est possible : pas de traversée dans 50 cm d'eau, pas d'escaliers pour qui ne peut pas en prendre |
+| son itinéraire préféré | le chemin réel (Dijkstra sur le plan des rues) |
+| sa justification et son message | la remise du message aux bons contacts, avec un délai |
+
+Autres garde-fous : réponse en **JSON suivant un schéma imposé**, détection des **sorties de rôle** (« en tant qu'IA… »),
+signalement des **croyances sans source**. En cas d'échec, un incident `llm.incident` est tracé et l'habitant repasse sur
+ses règles pour ce tour.
+
+## 5. Les indicateurs d'émergence
+
+Calculés en flux, à chaque événement, par [sim/indicators.py](../sim/indicators.py). Chacun garde l'événement qui l'a
+produit (traçabilité, F6).
+
+| indicateur | question |
+|---|---|
+| `common_context` | quelle part des habitants a juste sur les trois faits clés ? |
+| `convergence_refuge` | le groupe vise-t-il le même refuge ? (un groupe peut être d'accord et se tromper) |
+| `exact_bridge` | quelle part a juste sur l'état du pont ? |
+| `safe`, `sheltered`, `victims` | combien sont au refuge, à l'abri ailleurs, victimes ? |
+| `depart_delay_avg`, `wet_avg_min` | quand part-on, combien de temps passe-t-on dans l'eau ? |
+| `rumor_relays_before_correction` | combien de fois la rumeur est-elle relayée avant d'être corrigée ? |
+
+Ils s'affichent en direct dans Godot, sont publiés dans `alerte.indicators` et sont écrits dans `run.end`.
+
+## 6. Résultats
+
+### 6.1 Étude des paramètres (105 runs à règles)
+
+21 configurations × 5 graines, 100 habitants, mode sync ([analyse_parametres.md](analyse_parametres.md)).
+
+1. **L'heure de l'alerte est le premier facteur.** En crue lente : 98 % au refuge avec une alerte à 09:01, 96 % à
+   09:05, 25 % à 09:20. En crue éclair, personne n'atteint un refuge, quelle que soit l'heure.
+2. **Les habitants partent 7 à 8 minutes après l'alerte**, quelle que soit la crue : préparation, confirmation, famille.
+3. **Toutes les victimes sont des personnes qui ne peuvent pas monter à l'étage.**
+4. **La rumeur n'a aucun effet sur les agents à règles** : ils font peu confiance à un message anonyme. Son effet est à
+   chercher du côté des agents LLM.
+5. **Une information juste peut devenir fausse** : les habitants partis tôt n'apprennent jamais que le pont a fermé.
+
+### 6.2 La scène de la rumeur (runs avec de vrais LLM)
+
+Deux runs analysés en détail, avec un protocole écrit avant de lancer la simulation :
+
+| | scène à 30 ([scene_rumeur.md](scenes/scene_rumeur.md)) | scène à 100 ([scene_rumeur_100.md](scenes/scene_rumeur_100.md)) |
+|---|---:|---:|
+| habitants (dont LLM, `qwen2.5:7b`) | 30 (2) | 100 (20) |
+| au refuge à 10:00 | 12 | 18 |
+| à l'abri hors refuge | 18 | 76 |
+| restés chez eux | 0 | 3 (tous avec un LLM) |
+| victimes | 0 | 3 |
+| décisions LLM | 25 | 334 |
+| dont « changer d'itinéraire » sans effet | 20 | 266 |
+
+Ce qu'on observe :
+- **le RAG fait ressortir la rumeur** : à 09:10, elle n'est plus dans les derniers messages d'Adam, mais le RAG la
+  retrouve dans ses souvenirs, et Adam croit le pont fermé ;
+- **les sources de confiance comptent** : Inès (règles) ignore le message anonyme ; Maya croit Adam, en qui elle a confiance ;
+- **une justification convaincante ne prouve pas la cause** : à 09:10, Adam cite Inès et croit le pont fermé, alors que
+  le message d'Inès disait « ouvert ». Des tests contrefactuels ([scene_rumeur.md](scenes/scene_rumeur.md)) le montrent : la formulation des
+  actions dans le prompt change la décision (de 8 ou 9 essais sur 10 à 0 ou 1).
+
+### 6.3 Les LLM en conditions réelles
+
+Sur 97 runs contenant des décisions de vrais LLM ([bilan_problemes.md](bilan_problemes.md)) : 600 croyances sans source,
+181 réponses illisibles, 118 réponses invalides, 50 délais dépassés. La médiane des latences moyennes est d'environ
+28 s. Grâce au repli sur les règles, aucun de ces incidents n'arrête la simulation.
+
+## 7. Visualisation
+
+| interface | ce qu'elle montre |
+|---|---|
+| **Godot 3D** ([godot/](../godot/)) | la scène en direct : terrain, eau qui monte, habitants (couleur du gilet = état, orbe = agent LLM), impulsions des messages ; inspecteur d'agent (profil, croyances, mémoire, justification, documents retrouvés) ; indicateurs en direct ; commandes (alerte, rumeur, pont, réseau, pause, vitesse) |
+| **Application d'analyse** ([analyse/index.html](../analyse/index.html)) | dans le navigateur, sans rien envoyer : courbes, carte avec les trajets rejoués, chronologie, fiche de chaque habitant, effet d'un paramètre |
+| **Gestion des villageois** ([admin/index.html](../admin/index.html)) | réglage des profils, connecté par WebSocket |
+| **Rejeu expliqué** ([tools/rejouer_3d.py](../tools/rejouer_3d.py)) | un run enregistré, rejoué dans Godot avec des explications à chaque moment clé, sans LLM |
+
+## 8. Déploiement et pipelines
+
+- **Modèles en local avec Ollama**, dans Docker. Ils sont téléchargés au premier lancement (environ 6 Go), puis gardés
+  dans un volume.
+- **Variantes de déploiement** par superposition de fichiers compose ([docker/](../docker/)) : `gpu.yml` (carte NVIDIA),
+  `demo.yml` (temps accéléré ×5), `api.yml` (aucun modèle local, API compatibles OpenAI), `faux.yml` (faux LLM de test,
+  à ne jamais présenter comme un résultat).
+- **Plusieurs fournisseurs à la fois** ([sim/llm.py](../sim/llm.py)) : chaque appel part vers l'API la moins chargée ;
+  une API en échec est mise de côté, et l'appel passe à la suivante.
+- **Configuration sans toucher au code** : tout est dans `.env` (jamais versionné), avec les valeurs par défaut dans
+  `.env.exemple`.
+
+```
+temps réel   simulation ──► Kafka alerte.events ──┬──► passerelle : contrat ──┬── valide   ──► indicateurs ──► Godot
+                                                   │                           └── invalide ──► alerte.dlq
+                                                   └──► Spark Streaming (fenêtres de 10 s) ──► alerte.spark
+             simulation ──► data/runs/<run>.jsonl  et  PostgreSQL (mémoire, RAG)
+après        runs JSONL ──► Spark batch ──► Parquet + rapport ; tools/*.py ──► tableaux ; analyse/index.html ──► graphiques
+RAG          document ou souvenir ──► embedding ──► pgvector ──► recherche hybride ──► contexte du prompt
+CI           push ──► ruff ──► pytest (unitaires, non-régression SHA-256, chaîne LLM avec le faux Ollama, Spark)
+```
+
+## 9. Big data
+
+| outil ou concept | dans le projet |
+|---|---|
+| streaming d'événements | Kafka : 5 topics, rétention de 24 h, plusieurs consommateurs indépendants |
+| traitement distribué en batch | Spark lit tous les journaux en parallèle : 797 Mo, 1 074 348 événements, 220 runs, en 95 s sur 24 cœurs |
+| stockage en colonnes | Parquet, partitionné par type d'événement |
+| architecture en couches | bronze (JSONL brut), argent (événements typés en Parquet), or (tables d'analyse) |
+| streaming fenêtré | Spark Structured Streaming : fenêtres de 10 s, filigrane de 30 s, checkpoint |
+| event sourcing | le journal d'événements est la source de vérité : rejeu à l'identique, analyses refaites à tout moment |
+| recherche vectorielle | pgvector |
+
+Limites : Spark tourne sur une seule machine (`local[*]`), Kafka a un seul broker, et le volume reste inférieur à 1 Go.
+L'architecture utilise les outils et les patrons du big data ; elle ne traite pas aujourd'hui de très gros volumes.
+Détails : [spark.md](spark.md).
+
+## 10. Qualité logicielle
+
+Tests à trois niveaux (unitaires, non-régression par empreinte SHA-256 de tous les événements, chaîne LLM complète
+avec le faux Ollama), plus les jobs Spark ; analyse statique avec ruff ; intégration continue à chaque push
+([.github/workflows/qualite.yml](../.github/workflows/qualite.yml)). Détails : [genie_logiciel.md](genie_logiciel.md).
+
+## 11. Limites
+
+- **Comparaisons LLM encore petites.** L'étude des paramètres porte sur des agents à règles. Les scènes avec LLM sont
+  des runs uniques : elles **décrivent** ce qui s'est passé, elles ne prouvent pas de cause. Les comparaisons contrôlées
+  règles / LLM, grand / petit modèle et sync / async restent à faire.
+- **Contexte commun moyen.** Son calcul peut s'arrêter avant 10:00 ; certaines moyennes publiées sont donc à recalculer
+  ([bilan_problemes.md](bilan_problemes.md), partie 5).
+- **Information cachée dans les messages.** Un message transporte une donnée (« pont fermé ») que son texte ne dit pas
+  toujours, et les agents à règles l'utilisent. À corriger dans une nouvelle version, puis refaire l'expérience.
+- **Valeurs de maquette.** Les seuils de danger et de dégâts sont des ordres de grandeur, pas des données réelles.
+  L'étude de sensibilité montre que l'évacuation n'en dépend pas, mais le nombre exact de victimes, si.
+- **Énergie** non mesurée ; **latence de Kafka** non mesurée.
+
+## 12. Reproduire
+
+| quoi | commande |
+|---|---|
+| lancer une simulation en direct | `lancer.bat` (ou `./lancer.sh`), puis Godot → `godot/project.godot` → F5 |
+| rejouer un run sans LLM, avec explications | `scripts/scene.bat` (scène à 100 habitants, Godot piloté directement) |
+| rejouer un run sans LLM, par Kafka et la passerelle | `docker compose --profile replay run --rm -e REPLAY_FILE=/data/runs/scene_rumeur_100.jsonl replay`, puis Godot → F5 |
+| refaire l'étude des paramètres | `python tools/etude_parametres.py run`, puis `rapport` |
+| analyser tous les runs avec Spark | `scripts/spark.bat batch` |
+| lancer les tests | `python -m pytest` |
