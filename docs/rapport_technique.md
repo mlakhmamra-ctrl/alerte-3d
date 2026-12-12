@@ -197,6 +197,54 @@ Sur 97 runs contenant des décisions de vrais LLM ([bilan_problemes.md](bilan_pr
 181 réponses illisibles, 118 réponses invalides, 50 délais dépassés. La médiane des latences moyennes est d'environ
 28 s. Grâce au repli sur les règles, aucun de ces incidents n'arrête la simulation.
 
+### 6.4 L'eau monte, mais l'agent ne croit pas au danger
+
+**Observation.** En regardant les vidéos filmées par les yeux d'un habitant, nous avons remarqué que l'eau monte devant
+lui, mais qu'il déclare parfois qu'il n'y a pas de danger imminent, alors qu'il est en danger ou sur le point de l'être.
+
+**Vérification dans les enregistrements.** À chaque décision, la simulation enregistre l'eau que l'habitant voit devant
+lui (`eau_vue_cm`) et la réponse complète du LLM, dont sa croyance `danger_imminent`. Nous les avons comparées.
+
+*Adam (A06), l'habitant suivi dans la vidéo de la scène à 30* (`data/runs/scene_rumeur.jsonl`) :
+
+| heure | eau devant chez lui | montée | « danger imminent » selon le LLM | risque déclaré | action choisie |
+|---|---:|---:|---|---:|---|
+| 09:09 | 6 cm | 6,4 cm/min | non | 75 | changer d'itinéraire |
+| 09:10 | 12 cm | 6,0 cm/min | **non** | 75 | changer d'itinéraire |
+| 09:11 | 18 cm | 5,6 cm/min | **non** | 60 | changer d'itinéraire |
+| 09:12 | 23 cm | 5,2 cm/min | oui (« danger immédiat ») | 80 | changer d'itinéraire |
+| 09:13 à 09:24 | 28 à 59 cm | | oui | 85 à 90 | changer d'itinéraire (6 fois) |
+| 09:28 | 60 cm | | oui | 85 | partir |
+
+Deux incohérences apparaissent :
+- **la croyance contredit l'observation et le risque** : à 09:10, Adam voit 12 cm d'eau qui monte de 6 cm par minute,
+  déclare un risque de 75 sur 100, et répond pourtant « pas de danger imminent » ;
+- **la croyance contredit l'action** : à partir de 09:12, il croit au danger immédiat, mais choisit 7 fois de suite
+  « changer d'itinéraire » alors qu'il est encore chez lui, ce qui n'a aucun effet. Il ne part qu'à 09:28, avec 60 cm
+  d'eau devant sa porte, et doit s'abriter dans le bâtiment le plus proche une minute plus tard.
+
+*La scène à 100 habitants* (`data/runs/scene_rumeur_100.jsonl`) montre que ce n'est pas un cas isolé :
+- **73 des 334 décisions LLM** sont prises avec au moins 20 cm d'eau devant l'habitant, et une croyance « pas de danger
+  imminent ». Dans **65** d'entre elles, l'eau atteint ou dépasse **30 cm**, le seuil à partir duquel la simulation
+  considère qu'une personne dehors est en danger. Elles concernent 7 des 20 habitants LLM, tous chez eux ou en train de
+  se préparer.
+- **Le cas le plus grave est Voisin 79** (LLM). De 09:10 à 09:12, il voit 19 puis 30 cm d'eau, croit qu'il n'y a pas de
+  danger imminent, et hésite entre « partir » et « changer d'itinéraire ». À 09:14, il s'abrite dans le bâtiment le plus
+  proche. À 09:19, il est en détresse : 50 cm d'eau au rez-de-chaussée, et il ne peut pas monter à l'étage. Il est
+  **victime à 09:34**.
+
+**Ce que cela montre.** La croyance du LLM sur le danger n'est pas reliée de façon fiable à ce qu'il observe, ni au
+risque qu'il déclare lui-même, ni à l'action qu'il choisit. Le code vérifie que l'action est possible, mais il **ne
+vérifie pas que la croyance est cohérente avec l'eau observée** : il l'enregistre telle quelle.
+
+**Limites.** Ce sont des constats sur deux runs, pas une mesure de cause : nous n'avons pas rejoué ces décisions en
+changeant l'eau observée. Pour Adam, la simulation ne le compte pas en détresse, car il peut monter à l'étage. Le seuil
+de 30 cm est une valeur de maquette (section 11).
+
+**Correction possible** (non faite) : un garde-fou de plus, qui signale un incident, comme pour les croyances sans source,
+quand l'habitant voit 30 cm d'eau ou plus et répond « pas de danger imminent ». On pourrait aussi forcer la croyance à
+« danger » dans ce cas. Il faudrait ensuite refaire l'expérience, sans remplacer les scènes actuelles.
+
 ## 7. Visualisation
 
 | interface | ce qu'elle montre |
@@ -286,6 +334,8 @@ avec le faux Ollama), plus les jobs Spark ; analyse statique avec ruff ; intégr
   ([bilan_problemes.md](bilan_problemes.md), partie 5).
 - **Information cachée dans les messages.** Un message transporte une donnée (« pont fermé ») que son texte ne dit pas
   toujours, et les agents à règles l'utilisent. À corriger dans une nouvelle version, puis refaire l'expérience.
+- **Croyance sur le danger non vérifiée.** Un agent LLM peut voir 30 cm d'eau ou plus et répondre « pas de danger
+  imminent » : 65 décisions dans la scène à 100 habitants (section 6.4). Aucun garde-fou ne le signale encore.
 - **Valeurs de maquette.** Les seuils de danger et de dégâts sont des ordres de grandeur, pas des données réelles.
   L'étude de sensibilité montre que l'évacuation n'en dépend pas, mais le nombre exact de victimes, si.
 - **Énergie** non mesurée ; **latence de Kafka** non mesurée.
