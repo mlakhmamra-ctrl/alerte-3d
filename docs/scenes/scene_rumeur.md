@@ -132,7 +132,7 @@ croyance de Maya sur le pont et le refuge visé par les règles changent.
 
 - L'analyse porte sur **une simulation** et sur cinq décisions d'Adam. On ne peut pas la généraliser.
 - Il y a 10 essais par variante, avec les mêmes graines. Ollama n'est pas parfaitement reproductible, même avec une graine. Un écart d'un ou deux essais ne permet pas de conclure.
-- Une première série a été interrompue à 09:04, car Ollama ne répondait plus. Elle a été **entièrement refaite**. L'outilpeut maintenant relancer un appel sans réponse avec le même prompt et la même graine, mais cela n'a pas été nécessaire pendant la série présentée ici.
+- Une première série a été interrompue à 09:04, car Ollama ne répondait plus. Elle a été **entièrement refaite**. L'outil peut maintenant relancer un appel sans réponse avec le même prompt et la même graine, mais cela n'a pas été nécessaire pendant la série présentée ici.
 - « Sans la rumeur » retire le message anonyme et son souvenir du prompt. L'archive de 2021, qui parle d'une ancienne fausse rumeur, reste présente. Elle est retirée dans « sans les documents ».
 - Retirer une information change aussi la longueur et la forme du prompt.
 - Les tests portent sur **la réponse du LLM**. La simulation n'a pas été rejouée avec ces réponses.
