@@ -1189,7 +1189,7 @@ func _hud() -> void:
 	var ech: float = float(run_info.get("time_scale", 1))
 	badge.text = ("● REJEU" if replay else "● EN DIRECT") + ("  ·  PAUSE" if paused else "  ×%s" % (str(int(ech)) if ech == int(ech) else str(ech)))
 	(badge.get_theme_stylebox("normal") as StyleBoxFlat).bg_color = Color(0.2, 0.45, 0.85, 0.92) if replay else (Color(0.45, 0.45, 0.5, 0.92) if paused else Color(0.85, 0.1, 0.15, 0.92))
-	badge.visible = started
+	badge.visible = started and (replay or paused or ech != 1.0)   # en direct à vitesse réelle : rien à signaler
 	badge.position = Vector2(title_panel.position.x + (title_panel.size.x - badge.size.x) * 0.5, title_panel.position.y + title_panel.size.y + 8) if title_panel.visible else Vector2(vs.x * 0.5 - badge.size.x * 0.5, 14)
 	feed_panel.position.y = vs.y - feed_panel.size.y - 14
 	_narrer_secours()
