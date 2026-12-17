@@ -29,6 +29,7 @@ godot/export_presets.cfg
 # Données d'étude des paramètres (lourdes, régénérables avec tools/etude_parametres.py)
 data/etude/
 data/etude_test/
+data/etude_presque/
 data/etude_llm_log.txt
 
 # outils de qualité

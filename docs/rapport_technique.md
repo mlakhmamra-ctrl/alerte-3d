@@ -267,6 +267,71 @@ pas monter à l'étage), 11 sont au refuge et 86 à l'abri hors refuge. Les inci
 décisions des LLM changeant d'un run à l'autre. Les seuils de 40, 45 et 70 cm et les pourcentages de 10 et 30 % sont des valeurs de maquette.
 L'étude des paramètres (section 6.1) a été faite avec les anciens réflexes (`prudent`) ; elle reste juste pour ces règles-là.
 
+### 6.6 Situations presque identiques, résultats différents
+
+**D'où vient cette analyse.** L'enseignant a conseillé la vidéo *L'étrange science de la mode des prénoms* (chaîne
+Fouloscopie) pour analyser les résultats, avec cette consigne : imaginer des situations où les comportements sont presque
+identiques, et regarder ce qui change dans le résultat collectif. Nous l'avons appliquée à nos simulations.
+
+**Protocole.** 100 habitants, tous à règles (sans LLM, pour isoler l'effet du hasard), pont fermé à 09:20, crue rapide,
+rumeur à 09:20, réflexes `REGLES_EAU=realiste`.
+
+- **Série A :** la même situation, avec l'alerte à 09:05, rejouée avec 20 graines. Les règles, le quartier et les 12 habitants de la fiche sont identiques. Seuls changent les tirages au hasard : voisins générés, délais de lecture des messages, téléphone en silencieux.
+- **Série B :** les mêmes 20 graines, avec l'alerte **une minute plus tard** (09:06).
+
+Commande : `python tools/etude_parametres.py presque` (runs dans `data/etude_presque/`, non versionnés, régénérables).
+
+| mesure (20 runs) | série A : alerte 09:05 | série B : alerte 09:06 |
+| --- | --- | --- |
+| au refuge | 18,9 ± 3,3 (13 à 23) | 11,8 ± 1,4 (9 à 15) |
+| à l'abri ailleurs (étage, bâtiment proche) | 81,0 ± 3,3 (77 à 87) | 88,2 ± 1,4 (85 à 91) |
+| victimes | 4,7 ± 0,9 (3 à 6) | 6,0 ± 1,4 (4 à 8) |
+| exposés à l'eau (en danger au moins une fois) | 25,2 ± 4,2 (19 à 32) | 28,3 ± 2,9 (23 à 34) |
+| départ moyen (min après 09:00) | 11,6 ± 0,1 (11,3 à 11,9) | 12,4 ± 0,1 (12,2 à 12,7) |
+
+**Observation 1 : le même comportement moyen, des bilans différents.** Dans la série A, le départ moyen ne varie
+presque pas d'un run à l'autre (11,3 à 11,9 min). Pourtant, le nombre d'habitants au refuge va de 13 à 23, et celui des
+exposés de 19 à 32. Le résultat collectif dépend de l'ordre des rencontres : qui reçoit le message en premier, qui
+remplit l'école, qui passe dans une rue juste avant que l'eau la coupe. **Un run unique ne suffit donc pas à conclure**,
+d'où les 5 à 20 graines par configuration dans nos études.
+
+**Observation 2 : le même habitant n'a pas toujours le même sort.** Sur les 20 runs de la série A, avec exactement le même
+profil, Karim (A04) arrive au refuge 15 fois, Rami (A08) 12 fois, Salma (A05) 8 fois et Nora (A03) 5 fois. D'autres ont
+un sort presque fixé par leur profil : Omar (A10) arrive 20 fois sur 20, tandis que Yassine (A02) et Maya (A07)
+n'arrivent jamais. Le profil donne une tendance. Ce qui arrive à chacun dépend aussi des autres.
+
+**Observation 3 : une minute de retard, un bilan nettement moins bon.** Avec la même graine, l'alerte une minute plus
+tard réduit les arrivées au refuge dans **19 runs sur 20**, de 18,9 à 11,8 en moyenne (−37 %). Il y a 1,3 victime de
+plus en moyenne, et 12 habitants sur 100 (de 6 à 23) changent de sort, alors que le départ moyen ne recule que de
+0,8 min. Les changements les plus fréquents :
+- un habitant qui arrivait au refuge doit s'abriter en route ;
+- un habitant abrité devient victime.
+
+La réponse n'est donc pas proportionnelle au changement : un petit retard fait passer de nombreux départs après le moment où les rues
+deviennent impraticables. Cette explication est **une hypothèse** : nous n'avons pas mesuré, habitant par habitant,
+l'heure à laquelle son chemin a été coupé.
+
+**Observation 4 : croire la même chose n'amène pas au même endroit.** Comme un prénom qui devient à la mode, un refuge
+attire d'autant plus qu'on en parle. Mais ici, ce choix commun se heurte à une limite physique. Évolution des croyances dans la série A (habitants sur 100 qui visent chaque refuge, moyenne des 20 runs) :
+
+| heure | Collège | Église | École (7 places) | Gymnase | aucun refuge |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 09:05 | 45 | 43 | 0 | 12 | 0 |
+| 09:15 | 44 | 40 | 5 | 12 | 0 |
+| 09:25 | 35 | 24 | 20 | 8 | 12 |
+| 10:00 | 31 | 22 | 19 | 8 | 20 |
+
+- **Le Collège** est le refuge le plus cité dans 19 runs sur 20. Pourtant, il reçoit 0 à 5 habitants : il est sur l'autre rive, et le pont ferme à 09:20.
+- **L'École** est le seul refuge de la rive sud. Les croyances basculent vers elle après 09:15, jusqu'à 20 habitants, alors qu'elle n'a que 7 places : elle est pleine dans 19 runs sur 20, entre 09:21 et 09:37.
+- **Ensuite, un habitant sur cinq** ne croit plus à aucun refuge.
+
+Le contexte commun mesure ce que les habitants croient. Cette expérience montre qu'il faut le lire avec la capacité réelle des refuges.
+
+**Limites.** Ce sont des agents à règles, dans une seule situation. Avancer l'alerte d'une minute change aussi l'ordre des
+tirages au hasard : les paires « même graine » ne sont pas parfaitement contrôlées. L'effet moyen est en revanche
+constant (19 runs sur 20). Il reste à faire la même expérience avec des agents LLM. Leurs réponses varient déjà d'un essai à l'autre : Adam ne
+choisit « partir » qu'une fois sur 10 à 09:28 ([scene_rumeur.md](scenes/scene_rumeur.md)).
+
 ## 7. Visualisation
 
 | interface                                                                    | ce qu'elle montre                                                                                                                                                                                                                                                                                         |

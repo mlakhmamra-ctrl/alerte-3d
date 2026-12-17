@@ -2,6 +2,7 @@
   python tools/etude_parametres.py run       -> lance les lots (docker compose, sans Kafka ni Godot), runs dans data/etude/<config>/
   python tools/etude_parametres.py rapport   -> tableaux Markdown (effet des paramètres, comportements par profil, règles / LLM)
   python tools/etude_parametres.py compare   -> seulement la comparaison règles / LLM
+  python tools/etude_parametres.py presque   -> situations presque identiques : 20 graines, puis la même chose avec l'alerte 1 min plus tard
 Les réglages de la page Villageois sont ignorés (VILLAGEOIS_FILE inexistant) : seuls les paramètres de la grille changent."""
 import glob, json, os, statistics, subprocess, sys
 
@@ -138,6 +139,47 @@ def compare():
         print(f"\nCoût des runs LLM : {statistics.mean(e['calls_total'] for e in llm):.0f} appels par run, latence moyenne "
               f"{statistics.mean(e['avg_latency_ms'] for e in llm) / 1000:.0f} s, incidents : {inc}")
 
+PRESQUE = {"ref": "09:05", "alerte_1min_plus_tard": "09:06"}         # 5. situations presque identiques (rapport, section 6.6)
+PRESQUE_SEEDS = 20
+
+def presque():
+    """Mêmes règles, même quartier, mêmes 12 habitants de la fiche : seule la graine change (20 runs), puis les mêmes graines
+    avec l'alerte une minute plus tard. Mesure ce qui varie d'un run à l'autre, et ce qu'une minute change, graine par graine."""
+    out = "data/etude_presque"
+    for name, maj in PRESQUE.items():
+        if glob.glob(f"{out}/{name}/*.jsonl"): continue
+        cfg = {**REF, "UPDATE_AT": maj, "REGLES_EAU": "realiste"}
+        env = ["-e", "KAFKA=", "-e", f"BATCH={PRESQUE_SEEDS}", "-e", "SEED=1", "-e", "TIME_SCALE=0", "-e", "MODE=sync", "-e", "LLM_EXTRA=0", "-e", "LLM_AGENTS=none",
+               "-e", "MEMOIRE=ram", "-e", "VILLAGEOIS_FILE=/nonexistent", "-e", f"RUNS_DIR=/{out}/{name}"] + [x for k, v in cfg.items() for x in ("-e", f"{k}={v}")]
+        subprocess.run(["docker", "compose", "run", "--rm", "--no-deps", *env, "sim"], check=True, env={**os.environ, "MSYS_NO_PATHCONV": "1"})
+    runs = {}
+    for name in PRESQUE:
+        runs[name] = {}
+        for f in sorted(glob.glob(f"{out}/{name}/*.jsonl")):
+            s = e = None; vic, exp = set(), set()
+            for l in open(f, encoding="utf-8"):
+                ev = json.loads(l); t = ev["type"]
+                if t == "run.start": s = ev["data"]
+                elif t == "run.end": e = ev["data"]
+                elif t == "agent.victim": vic.add(ev["agent"])
+                elif t == "agent.distress": exp.add(ev["agent"])
+            if s and e: runs[name][s["seed"]] = {"i": e["indicators"], "vic": vic, "exp": exp,
+                                                 "fin": {a["id"]: "victime" if a["id"] in vic else a["state"] for a in e["agents"]}}
+    def mm(v): return f"{statistics.mean(v):.1f} ± {statistics.stdev(v):.1f} ({min(v)} à {max(v)})"
+    print("| mesure | " + " | ".join(PRESQUE) + " |\n|---|---|---|")
+    for lab, f in (("au refuge", lambda r: r["i"]["safe"]), ("à l'abri ailleurs", lambda r: r["i"]["sheltered"]), ("victimes", lambda r: len(r["vic"])),
+                   ("exposés à l'eau", lambda r: len(r["exp"])), ("départ moyen (min après 09:00)", lambda r: r["i"]["depart_delay_avg"])):
+        print(f"| {lab} | " + " | ".join(mm([f(r) for r in runs[n].values()]) for n in PRESQUE) + " |")
+    ref = runs["ref"]
+    print("\n**Le même habitant de la fiche, selon la graine** (ref) : arrivées au refuge sur", len(ref), "runs")
+    print(", ".join(f"{a} {sum(r['fin'].get(a) == 'arrived' for r in ref.values())}" for a in sorted({a for r in ref.values() for a in r["fin"] if a[1:].isdigit() and int(a[1:]) <= 12})))
+    a, b = ref, runs["alerte_1min_plus_tard"]; seeds = sorted(set(a) & set(b))
+    if seeds:
+        chg = [sum(a[s]["fin"][k] != b[s]["fin"].get(k) for k in a[s]["fin"]) for s in seeds]
+        moins = sum(b[s]["i"]["safe"] < a[s]["i"]["safe"] for s in seeds)
+        print(f"\n**Même graine, alerte 1 min plus tard** : moins d'arrivées au refuge dans {moins} runs sur {len(seeds)} ; "
+              f"habitants dont le devenir change : {mm(chg)}")
+
 if __name__ == "__main__":
     if sys.argv[1:] == ["compare"]: compare(); sys.exit()
-    {"run": run, "rapport": rapport}[sys.argv[1] if len(sys.argv) > 1 else "rapport"]()
+    {"run": run, "rapport": rapport, "presque": presque}[sys.argv[1] if len(sys.argv) > 1 else "rapport"]()
