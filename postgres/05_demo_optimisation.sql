@@ -75,4 +75,4 @@ ROLLBACK;
 -- Le plan d'exécution montre que PostgreSQL passe par l'index souvenir_tsv au lieu de lire toute la table.
 EXPLAIN
 SELECT texte FROM souvenir
-WHERE run_id = 'c7862089' AND tsv @@ to_tsquery('french', 'pont & ferme');
+WHERE run_id = '1d362120' AND tsv @@ to_tsquery('french', 'pont & ferme');

@@ -90,6 +90,7 @@ LLM_BIG=qwen2.5:3b
 | `PANNE_RESEAU`            | heure de coupure du réseau mobile, ou `none`                                                                                                     | `none`                         |
 | `MONDE`                   | `etendu` (3 quartiers, 5 refuges) ou `fiche` (plan exact de la fiche, 2 refuges)                                                                | `etendu`                       |
 | `MEMOIRE`                 | `postgres` (repli automatique en RAM) ou `ram`                                                                                                  | `postgres`                     |
+| `REGLES_EAU`              | réflexes face à l'eau : `realiste` (une croyance fausse expose au danger, abris parfois de plain-pied) ou `prudent` (ancien comportement) | `realiste`                     |
 | `SEED`                    | graine du hasard                                                                                                                                    | `1`                            |
 
 Quel modèle selon la machine : [docs/architecture.md, section 5](docs/architecture.md#5-quel-llm-choisir). Le mode et la vitesse se changent aussi en direct depuis Godot.
@@ -159,7 +160,7 @@ Le rôle de chaque fichier : [docs/guide_des_fichiers.md](docs/guide_des_fichier
 - L'étude des paramètres ne porte que sur des agents à règles. Les runs avec LLM analysés en détail sont des runs uniques :
   la comparaison contrôlée règles / LLM, grand / petit modèle et sync / async reste à faire.
 - Plusieurs écarts à la fiche sont assumés et réglables : quartier étendu, population de 100, vitesse de crue.
-- Les seuils de danger et de dégâts sont des paramètres de maquette, pas des données réelles.
+- Les seuils de danger et de dégâts, et les réflexes face à l'eau (`REGLES_EAU`), sont des paramètres de maquette, pas des données réelles.
 - La qualité des réponses des LLM reste inégale : voir [docs/bilan_problemes.md](docs/bilan_problemes.md).
 
 ## Documentation

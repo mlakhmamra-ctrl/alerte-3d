@@ -3,7 +3,7 @@
 --
 -- psql -d alerte -f postgres/03_demo.sql                       (tout d'un coup)
 -- psql -d alerte   puis   \i postgres/03_demo.sql             (ou copier les requêtes une par une)
--- Autre run : psql -d alerte -v run=c7862089 -v agent=A28 -f postgres/03_demo.sql
+-- Autre run : psql -d alerte -v run=1d362120 -v agent=A06 -v msg=m157 -f postgres/03_demo.sql
 
 \encoding UTF8
 \pset pager off

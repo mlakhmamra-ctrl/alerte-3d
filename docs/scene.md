@@ -55,14 +55,16 @@ appelle d'abord le poste municipal s'il a reçu une information non officielle s
 **Agent LLM.** Le LLM choisit l'action, et le code ne garde la main que sur ce qui est possible. Une action impossible
 dans l'état de l'habitant est **ignorée sans erreur**, et l'outil la signale par « ⚠️ Action sans effet ».
 
-## 4. La scène actuelle : la rumeur
+## 4. Les scènes enregistrées : la rumeur
 
-Une seule simulation (`data/runs/scene_rumeur.jsonl`, run `91790093`), montrée de deux façons :
+Deux simulations versionnées, rejouables sans LLM :
 
-- **par les yeux d'un habitant** (`scripts/scene.bat agent`) : Adam, avec une explication à chaque nouvelle décision ;
-- **en vue générale expliquée** (`scripts/scene.bat 30`) : sept moments, avec Adam, Inès et Maya.
-
-Guide complet et résultats des tests : [docs/scenes/scene_rumeur.md](scenes/scene_rumeur.md).
+- **30 habitants, dont 2 avec un LLM** (`data/runs/scene_rumeur.jsonl`, run `91790093`), montrée de deux façons :
+  **par les yeux d'un habitant** (`scripts/scene.bat agent`, Adam, avec une explication à chaque nouvelle décision) et
+  **en vue générale expliquée** (`scripts/scene.bat 30`, sept moments, avec Adam, Inès et Maya).
+  Guide et résultats des tests : [docs/scenes/scene_rumeur.md](scenes/scene_rumeur.md).
+- **100 habitants, dont 20 avec un LLM** (`data/runs/scene_rumeur_100.jsonl`, run `1d362120`), en vue générale expliquée
+  (`scripts/scene.bat`). Protocole et résultats : [docs/scenes/scene_rumeur_100.md](scenes/scene_rumeur_100.md).
 
 Pour expliquer une autre simulation en vue générale, écrivez les textes dans un fichier JSON, puis utilisez
 `python tools/rejouer_3d.py <run>.jsonl --explications <fichier>.json --godot <Godot.exe>` :

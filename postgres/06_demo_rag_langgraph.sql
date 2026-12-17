@@ -31,7 +31,7 @@ SELECT * FROM rag_souvenirs('7086a147', 'A05', 'pont central fermé ouvert rumeu
 -- ===== 4. RAG, MÉMOIRE COLLECTIVE : ce que dit le groupe du quartier ==========================================
 -- Lu seulement par les habitants inscrits au groupe du quartier, et seulement si le réseau passe.
 -- Run à 100 habitants : deux versions se contredisent sur le pont.
-SELECT * FROM rag_collectif('c7862089');
+SELECT * FROM rag_collectif('1d362120');
 
 
 -- ===== 5. EN DIRECT : ce que les agents LLM ont retrouvé, et le chemin suivi dans le graphe LangGraph =========

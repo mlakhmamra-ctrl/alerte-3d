@@ -25,13 +25,13 @@ psql -tAc "SELECT 1 FROM pg_namespace WHERE nspname = 'memoire'" | findstr 1 >nu
 if defined SCHEMA psql -q -f postgres/01_schema.sql || goto :fin
 psql -tAc "SELECT 1 FROM memoire.run WHERE run_id = '7086a147'" | findstr 1 >nul || (
     psql -q -v fichier=data/runs/exemple_regles_pont_ferme.jsonl -f postgres/02_charger.sql
-    if exist data\runs\c7862089.jsonl psql -q -v fichier=data/runs/c7862089.jsonl -f postgres/02_charger.sql
+    psql -q -v fichier=data/runs/scene_rumeur_100.jsonl -f postgres/02_charger.sql
 )
 
 echo.
 echo Base prete. Dans psql :
 echo   \i postgres/03_demo.sql                         toute la demo (run d'exemple, 12 habitants)
-echo   \set run c7862089 \set agent A16 \set msg m16   puis \i postgres/03_demo.sql : le run a 100 habitants
+echo   \set run 1d362120 \set agent A06 \set msg m157   puis \i postgres/03_demo.sql : le run a 100 habitants
 echo   SELECT * FROM run ORDER BY charge_le DESC;      les runs, dont ceux ecrits en direct par la simulation
 echo   \q                                              quitter
 echo.

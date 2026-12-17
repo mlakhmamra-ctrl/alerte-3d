@@ -7,7 +7,6 @@ scripts/postgres.bat         crée la base « alerte », charge deux runs, ouvre
 postgres/01_schema.sql       tables, déclencheurs, fonctions, droits
 postgres/02_charger.sql      charge un run JSONL (100 % SQL)
 postgres/03_demo.sql         la démo : 11 étapes de requêtes commentées
-postgres/03_demo_pgadmin.sql la même, pour pgAdmin (une requête à la fois, F5)
 postgres/04_demo_relation.sql le lien entre les 3 mémoires, en suivant une information
 postgres/05_demo_optimisation.sql optimiser la mémoire : fusion, oubli par importance, résumé, index
 postgres/06_demo_rag_langgraph.sql le RAG des agents dans PostgreSQL, et le graphe LangGraph vu depuis la base
@@ -26,7 +25,7 @@ sim/graphe.py                le cycle de décision de chaque habitant, en graphe
 
 À côté : `croyance` (ce que chacun croit, dans le temps) et `verite` (l'état réel du monde) pour mesurer le **contexte commun**
 (part des habitants qui ont la bonne lecture du pont, du refuge et du danger). Le calcul SQL (`etat_a`) redonne exactement
-les chiffres de la simulation (`sim/indicators.py`) : 50 % en fin de run d'exemple, 40 % sur le run à 100 habitants.
+les chiffres de la simulation (`sim/indicators.py`) : 50 % en fin de run d'exemple, 0 % sur le run à 100 habitants (la [scène de la rumeur](scenes/scene_rumeur_100.md), run `1d362120`).
 
 Idées clés à expliquer :
 
@@ -49,15 +48,19 @@ mot de passe `alerte`), charge les deux runs d'exemple s'ils n'y sont pas (`scri
 \i postgres/03_demo.sql
 ```
 
-Run à 100 habitants (agents LLM qui se contredisent sur le pont) :
+Run à 100 habitants, `data/runs/scene_rumeur_100.jsonl` (agents LLM qui se contredisent sur le pont ; `m157` est la rumeur « pont fermé ») :
 
 ```
-\set run c7862089 \set agent A16 \set msg m16
+\set run 1d362120 \set agent A06 \set msg m157
 \i postgres/03_demo.sql
 ```
 
 À la main : `psql -d alerte -f postgres/01_schema.sql`, puis
 `psql -d alerte -v fichier=data/runs/<run>.jsonl -f postgres/02_charger.sql` pour chaque run.
+
+Avec **pgAdmin** (serveur `localhost`, port 5440) : `03_demo.sql` utilise des commandes psql (`\echo`, `\set`), il se lance
+donc dans l'outil **PSQL Tool** de pgAdmin avec `\i <chemin du dépôt>/postgres/03_demo.sql`. Les scripts 04 à 07 sont du
+SQL pur : ils s'ouvrent aussi dans l'éditeur de requêtes (F5).
 
 ## Déroulé de la démo (≈ 10 min)
 
