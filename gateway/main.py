@@ -2,9 +2,9 @@
 - valide chaque événement contre le contrat alerte.event/1 (F4) ; un événement non conforme part dans alerte.dlq sans rien arrêter ;
 - calcule les indicateurs en flux (indicators.py, le même code que la simulation) et les publie dans alerte.indicators (B2) ;
 - chaque indicateur garde l'événement brut qui l'a produit (F6) et le décalage événement -> indicateur (C7) ;
-- donne une voix au narrateur et à la mairie : chaque « narration » et chaque bulletin officiel est lu
-  par Piper (voix française « siwis », locale, sans Internet ni LLM ; une seule voix) et envoyé aux Godot connectés en WAV (messages « narration.audio »
-  et « alerte.audio », WebSocket seulement : rien de plus dans Kafka ni le JSONL)."""
+- donne une voix au narrateur : chaque « narration » est lue par Piper (voix française « siwis », locale, sans Internet
+  ni LLM) et envoyée aux Godot connectés en WAV (message « narration.audio », WebSocket seulement : rien de plus dans Kafka
+  ni le JSONL). Une seule voix : le narrateur annonce lui-même les bulletins de la mairie."""
 import asyncio, base64, io, json, os, re, time, wave
 import websockets
 from aiokafka import AIOKafkaConsumer, AIOKafkaProducer
@@ -25,9 +25,8 @@ DATA = {                                         # champs obligatoires de data, 
     "message.lost": ("to", "reason"), "network.down": ("at",), "run.speed": ("scale",),
     "run.end": ("indicators",), "narration": ("text", "source"), "run.paused": (), "run.resumed": (), "command.ack": ("cmd",),
 }
-VOIX = {"narration": os.getenv("TTS_VOIX", "/app/voix/fr_FR-siwis-medium.onnx"),          # vide : pas de voix (Godot montre
-        "official.bulletin": os.getenv("TTS_VOIX_MAIRIE", "/app/voix/fr_FR-siwis-medium.onnx")}  # alors le sous-titre seul)
-SORTIE = {"narration": "narration.audio", "official.bulletin": "alerte.audio"}
+VOIX = {"narration": os.getenv("TTS_VOIX", "/app/voix/fr_FR-siwis-medium.onnx")}   # vide : pas de voix
+SORTIE = {"narration": "narration.audio"}
 clients, buf, prod, voix, taches = set(), [], None, {}, set()
 ind = Indicators()
 last_tick = {}
@@ -39,18 +38,13 @@ def valid(ev):
     return all(k in ev["data"] for k in DATA[ev["type"]])
 
 def charger_voix():
-    """Charge les voix Piper (narrateur, mairie) ; sans elles, la passerelle marche comme avant (pas de message audio)."""
+    """Charge la voix Piper du narrateur ; sans elle, la passerelle marche comme avant (pas de message audio)."""
     for typ, chemin in VOIX.items():
         if not chemin or not os.path.exists(chemin): print("voix", typ, ": aucune", flush=True); continue
         try:
             from piper import PiperVoice
             voix[typ] = PiperVoice.load(chemin); print("voix", typ, ":", os.path.basename(chemin), flush=True)
         except Exception as ex: print("voix", typ, "indisponible :", repr(ex)[:120], flush=True)
-
-def a_lire(typ, d):
-    """Le texte à dire : la narration telle quelle ; un bulletin sans son en-tête « Mairie, 09:00 : »."""
-    if typ == "official.bulletin": return "Message de la mairie de Rive-Claire. " + re.sub(r"^Mairie, [\d:]+ : ", "", d["text"])
-    return d["text"]
 
 def dire(typ, texte):
     """Texte -> WAV (octets) avec la voix du type ; heures et mots en capitales réécrits pour être bien lus."""
@@ -61,8 +55,8 @@ def dire(typ, texte):
     return out.getvalue()
 
 async def narrer(ev):
-    """Fait lire une narration ou un bulletin par Piper (dans un fil à part : la passerelle ne s'arrête pas) et l'envoie aux Godot connectés."""
-    try: wav = await asyncio.to_thread(dire, ev["type"], a_lire(ev["type"], ev["data"]))
+    """Fait lire une narration par Piper (dans un fil à part : la passerelle ne s'arrête pas) et l'envoie aux Godot connectés."""
+    try: wav = await asyncio.to_thread(dire, ev["type"], ev["data"]["text"])
     except Exception as ex: print("texte non lu :", repr(ex)[:120], flush=True); return
     await broadcast({"type": SORTIE[ev["type"]], "run_id": ev["run_id"], "seq": ev["seq"], "wav": base64.b64encode(wav).decode()})
 

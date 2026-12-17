@@ -56,8 +56,7 @@ var narr_seq := -1                  # son numéro d'événement (la voix arrive 
 var narr_file := []                 # [texte, voix] prêts : passent l'un après l'autre, jamais en même temps que la mairie
 var narr_voix := true               # touche O : couper / remettre la voix du narrateur
 var narr_sous_titre := false        # la narration est seulement dite, sans sous-titre (touche J : l'afficher aussi)
-var mairie_son := AudioStreamPlayer.new()  # alerte : sirène, puis le bulletin lu par la voix de la mairie (message « alerte.audio »)
-var mairie_voix: AudioStreamWAV           # bulletin en attente : il passe quand la sirène se tait
+var mairie_son := AudioStreamPlayer.new()  # sirène de la mairie à chaque bulletin (le narrateur attend qu'elle se taise)
 var sirene: AudioStreamWAV
 var pluie_son := AudioStreamPlayer.new()   # fond sonore de la crue : pluie et eau, plus fort quand l'eau monte                   # vue générale expliquée : habitant choisi par l'explication (sa fiche reste fermée)
 var crue_rate := 0.0
@@ -398,7 +397,6 @@ func _ui() -> void:
 	couche.add_child(narr_lbl)
 	add_child(narr_son)
 	add_child(mairie_son)
-	mairie_son.finished.connect(_mairie_suite)
 	sirene = _sirene()
 	pluie_son.stream = _pluie()
 	pluie_son.volume_db = -40.0
@@ -580,6 +578,9 @@ func _handle(txt: String) -> void:
 			_banner("[color=#ff6b6b][b]Le Pont Central est fermé[/b][/color] (vérité du monde). Les habitants ne le sauront qu'en le voyant ou en l'apprenant.")
 		"official.bulletin":
 			bulletin_t = 4.0
+			if narr_voix:
+				mairie_son.stream = sirene
+				mairie_son.play()
 			waves.append({"pos": world.poste_pos + Vector3(0, 2, 0), "t": 0.0, "col": KIND_COL["officiel"]})
 			_banner("[color=#4da3ff][b]Mairie → tous[/b][/color]  « %s »" % d["text"])
 			var via: Dictionary = d.get("canaux", {})
@@ -639,7 +640,6 @@ func _handle(txt: String) -> void:
 				sel = why_sel
 		"narration": _narrer(d, int(ev.get("seq", -1)))
 		"narration.audio": _narrer_voix(ev)
-		"alerte.audio": _alerte_voix(ev)
 		"film.fin": get_tree().quit()                 # fermeture normale : Godot termine le fichier vidéo
 		"run.paused": paused = true
 		"run.resumed": paused = false
@@ -677,21 +677,6 @@ func _narrer_suivant() -> void:
 			narr_son.stream = n[1]
 			narr_son.play()
 	narr_fin = Time.get_ticks_msec() + int(duree * 1000.0)
-
-## Bulletin de la mairie : la sirène d'abord, puis le message lu par la voix de la mairie.
-func _alerte_voix(ev: Dictionary) -> void:
-	mairie_voix = AudioStreamWAV.load_from_buffer(Marshalls.base64_to_raw(str(ev.get("wav", ""))))
-	if not narr_voix:
-		return
-	mairie_son.stream = sirene
-	mairie_son.play()
-
-## Fin d'un son de la mairie : après la sirène, le message.
-func _mairie_suite() -> void:
-	if mairie_son.stream == sirene and mairie_voix != null and narr_voix:
-		mairie_son.stream = mairie_voix
-		mairie_voix = null
-		mairie_son.play()
 
 ## Sirène d'alerte (son fabriqué, aucun fichier) : deux montées et descentes de 3 s, entre 520 et 880 Hz.
 func _sirene() -> AudioStreamWAV:

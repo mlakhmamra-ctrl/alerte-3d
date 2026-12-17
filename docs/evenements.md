@@ -101,8 +101,8 @@ Godot envoie du JSON sur le WebSocket ; la passerelle le pose dans `alerte.comma
 
 ### Voix (passerelle → Godot, WebSocket seulement)
 
-La passerelle lit avec Piper (voix française « siwis », locale, sans Internet ni LLM) chaque `narration` et chaque
-`official.bulletin` (la mairie), puis envoie le son à Godot : `{"type": "narration.audio" ou "alerte.audio",
+La passerelle lit avec Piper (voix française « siwis », locale, sans Internet ni LLM) chaque `narration`, puis envoie le
+son à Godot : `{"type": "narration.audio",
 "run_id", "seq" (l'événement lu), "wav" (WAV en base64)}`. Ces messages ne passent ni par Kafka ni par le JSONL : le son se
 refait à partir du texte, y compris au rejeu. Godot joue une sirène avant chaque bulletin, et un fond de pluie et d'eau qui suit la crue.
 
