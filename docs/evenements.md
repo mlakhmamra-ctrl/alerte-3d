@@ -56,7 +56,7 @@ Les champs en **gras** sont obligatoires (vérifiés par la passerelle). Les aut
 | `metrics` | régulièrement | statistiques LLM et RAG du moment (appels, tokens, latence) ; memoire (`postgres` ou `ram`), pg_requetes, pg_ms (durée moyenne d'une recherche dans PostgreSQL), pg_vecteurs (pgvector actif), pg_souvenirs_vectorises (vecteurs de souvenirs calculés), pg_file (écritures en attente) |
 | `run.paused`, `run.resumed` | commande pause / reprise | — |
 | `run.end` | fin du run | **indicators** (valeurs finales) ; calls, calls_total, tokens_in, tokens_out, incidents, incidents_by_kind, temporal_violations, avg_latency_ms, p95_latency_ms, rag_*, memoire, pg_*, scenario, mode, seed, n_agents, llm_agents, update_at, rumor_at, agents (résumé par habitant) |
-| `narration` | narrateur IA ([sim/narrateur.py](../sim/narrateur.py)), en direct seulement : après un moment fort (au plus une fois toutes les 2 min simulées et 20 s réelles), sinon toutes les 10 min | **text** (la phrase dite), **source** (`llm` ou `modele` : phrase écrite sans LLM, quand celle du LLM n'est pas fidèle ou n'arrive pas) ; faits (les faits observés, du plus au moins important ; la phrase ne parle que du premier), t_faits, model, latency_ms, rejet (pourquoi la phrase du LLM a été écartée) |
+| `narration` | narrateur IA ([sim/narrateur.py](../sim/narrateur.py)), en direct seulement : après un moment fort (au plus une fois toutes les 2 min simulées et 20 s réelles), sinon toutes les 10 min | **text** (la phrase dite), **source** (`llm` ou `modele` : phrase écrite sans LLM, quand celle du LLM n'est pas fidèle ou n'arrive pas) ; faits (les faits observés, du plus au moins important ; la phrase ne parle que du premier), t_faits, model, latency_ms, rejet (pourquoi la phrase du LLM a été écartée), regard (habitant par les yeux duquel on voit, commande `regard`) |
 
 ### Habitants
 
@@ -96,6 +96,7 @@ Godot envoie du JSON sur le WebSocket ; la passerelle le pose dans `alerte.comma
 | `{"type": "set_scenario", "scenario": "pont_ouvert"}` | relance un run avec l'autre scénario |
 | `{"type": "restart"}` | relance un run avec les mêmes réglages |
 | `{"type": "network_down"}` | coupe le réseau mobile maintenant |
+| `{"type": "regard", "agent": "A10"}` | Godot passe par les yeux de cet habitant (touche V) : le narrateur l'annonce (`narration` avec `regard`), d'après son état réel (destination, ce qu'il croit du pont) |
 | `{"type": "set_speed", "scale": 10}` | change la vitesse du temps simulé tout de suite (0,5 à 60) ; répond par `run.speed` (**scale**) |
 | `{"type": "set_profiles", "profiles": {...}, "settings": {...}}` | interface de gestion : enregistre les habitants et réglages (`data/villageois.json`) et relance ; `{"type": "set_profiles", "reset": true}` les efface |
 

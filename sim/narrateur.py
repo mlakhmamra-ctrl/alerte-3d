@@ -95,6 +95,18 @@ class Narrateur:
         elif t == "agent.think" and d.get("decider") in ("big", "small") and d.get("action") in ("partir", "preparer_depart", "verifier", "corriger", "changer_itineraire"):
             s.citation = (a, d.get("action"), str(d.get("why", ""))[:120])   # la dernière décision d'un agent LLM, citée mot pour mot
 
+    def regard(s, a, refuges):
+        """Godot passe par les yeux d'un habitant (touche V, commande « regard ») : phrase qui l'annonce, tirée de son état réel."""
+        quoi = "un habitant qui raisonne avec un LLM" if a.kind != "rule" else "un habitant qui suit des règles"
+        dest = refuges.get(a.refuge, {}).get("name") if a.refuge not in (None, "aucun") else None
+        etat = {"walking": f"en route vers {dest}" if dest else "en route", "preparing": "en train de préparer son départ", "home": "encore chez soi",
+                "arrived": f"arrivé au refuge {dest}" if dest else "au refuge", "sheltered": "à l'abri à l'étage", "blocked": "bloqué par l'eau",
+                "victim": "victime de la crue"}.get(a.state, a.state)
+        pont = {"ouvert": "croit le Pont Central ouvert", "ferme": "croit le Pont Central fermé"}.get(a.bridge, "ne sait pas si le Pont Central est ouvert")
+        de = "d'" if a.name[:1].upper() in "AEIOUYÉÈH" else "de "
+        return {"text": f"Nous voyons maintenant par les yeux {de}{a.name}, {quoi}, {etat}, qui {pont}.", "source": "modele",
+                "faits": [f"regard sur {a.id}", f"état {a.state}", f"refuge {a.refuge}", f"pont {a.bridge}"], "regard": a.id}
+
     def bilan(s):
         """Les chiffres du moment, en une phrase courte."""
         return (f"{len(s.partis)} habitants sont partis, {len(s.arrives)} sont au refuge"

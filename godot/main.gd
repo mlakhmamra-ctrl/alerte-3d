@@ -50,9 +50,7 @@ var why_sel := ""
 var narr_lbl := Label.new()          # narrateur IA (événement « narration », sim/narrateur.py) : sous-titre façon film, en bas
 var narr_son := AudioStreamPlayer.new()   # sa voix : WAV Piper reçu de la passerelle (message « narration.audio »)
 var narr_fin := 0                   # heure (ms) où le sous-titre disparaît
-var narr_attente := 0               # heure (ms) au-delà de laquelle, sans WAV reçu, on lit avec la voix de l'ordinateur
-var narr_texte := ""                # narration en attente de sa voix
-var narr_seq := -1                  # son numéro d'événement (la voix arrive avec le même seq)
+var narr_attente := {}              # seq -> [texte, heure (ms) au-delà de laquelle, sans voix reçue, il passe sans voix]
 var narr_file := []                 # [texte, voix] prêts : passent l'un après l'autre, jamais en même temps que la mairie
 var narr_voix := true               # touche O : couper / remettre la voix du narrateur
 var narr_sous_titre := false        # la narration est seulement dite, sans sous-titre (touche J : l'afficher aussi)
@@ -454,6 +452,8 @@ func _on_button(id: String) -> void:
 				var ids := agents.keys()
 				ids.sort()
 				sel = ids[0]
+			if fpv and ws.get_ready_state() == WebSocketPeer.STATE_OPEN:   # le narrateur annonce par les yeux de qui on voit
+				ws.send_text(JSON.stringify({"type": "regard", "agent": sel}))
 		"network": _send({"type": "network_down"})
 		"faster", "slower":                              # vitesse du temps simulé, en cours de run
 			var cur_s: float = float(run_info.get("time_scale", 1.0))
@@ -651,23 +651,24 @@ func _handle(txt: String) -> void:
 
 ## Narration (sim/narrateur.py) : on attend sa voix (Piper, envoyée juste après par la passerelle) pour l'afficher et la dire ensemble.
 func _narrer(d: Dictionary, seq: int) -> void:
-	narr_texte = str(d["text"])
-	narr_seq = seq
-	narr_attente = Time.get_ticks_msec() + 4000       # pas de voix Piper d'ici là : sous-titre seul
+	narr_attente[seq] = [str(d["text"]), Time.get_ticks_msec() + 4000]     # pas de voix Piper d'ici là : sans voix
 
 ## Voix du narrateur : WAV reçu de la passerelle, mis en file avec son texte, joué par Godot (donc présent dans un enregistrement vidéo).
 func _narrer_voix(ev: Dictionary) -> void:
-	if int(ev.get("seq", -2)) != narr_seq or narr_texte == "":
+	var seq := int(ev.get("seq", -2))
+	if not narr_attente.has(seq):
 		return
 	var son := AudioStreamWAV.load_from_buffer(Marshalls.base64_to_raw(str(ev.get("wav", ""))))
-	narr_file.append([narr_texte, son])
-	narr_texte = ""
+	narr_file.append([narr_attente[seq][0], son])
+	narr_attente.erase(seq)
 
 ## Montre et dit la narration suivante, quand ni le narrateur ni la mairie ne parlent.
 func _narrer_suivant() -> void:
 	if narr_file.is_empty() or narr_son.playing or mairie_son.playing:
 		return
 	var n: Array = narr_file.pop_front()
+	if n[1] == null and not narr_sous_titre:          # ni voix ni sous-titre : rien à montrer, on n'attend pas
+		return
 	narr_lbl.text = n[0]
 	narr_lbl.size.y = 0
 	var duree: float = max(5.0, n[0].split(" ").size() * 0.42)
@@ -726,9 +727,10 @@ func _pluie() -> AudioStreamWAV:
 ## Narration restée sans voix (passerelle sans Piper, ou ancienne narration reçue à la connexion) : le sous-titre seul,
 ## jamais une autre voix (une seule voix dans tout le film : celle du narrateur).
 func _narrer_secours() -> void:
-	if narr_texte != "" and Time.get_ticks_msec() > narr_attente:
-		narr_file.append([narr_texte, null])
-		narr_texte = ""
+	for seq in narr_attente.keys():
+		if Time.get_ticks_msec() > narr_attente[seq][1]:
+			narr_file.append([narr_attente[seq][0], null])
+			narr_attente.erase(seq)
 	_narrer_suivant()
 
 ## Début d'un run (run.start) : remet tout à zéro, construit le quartier, crée les habitants et leurs fiches.

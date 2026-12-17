@@ -57,3 +57,13 @@ def test_llm_chiffre_invente_refuse():
     n = narrateur(FauxLLM("37 habitants fuient déjà vers l'école."))
     d = asyncio.run(n.raconter(550))
     assert d["source"] == "modele" and "37" not in d["text"] and n.repli == 1
+
+
+def test_regard_annonce_par_les_yeux_de_qui():
+    """Vue par les yeux (touche V) : la phrase reprend l'état réel de l'habitant."""
+    class A:
+        """Un habitant minimal."""
+        id, name, kind, state, refuge, bridge = "A10", "Omar", "rule", "walking", "gymnase", "ouvert"
+    d = Narrateur().regard(A(), {"gymnase": {"name": "Gymnase des Hauteurs"}})
+    assert d["regard"] == "A10" and d["text"].startswith("Nous voyons maintenant par les yeux d'Omar")
+    assert "en route vers Gymnase des Hauteurs" in d["text"] and "croit le Pont Central ouvert" in d["text"]

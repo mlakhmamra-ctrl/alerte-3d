@@ -126,7 +126,7 @@ orbe au-dessus de la tête = agent LLM, impulsions entre habitants = messages. *
 Autres touches : **Espace** pause · **R** relancer · **+ / −** vitesse du temps · **V** vue à la première personne ·
 **H** gestion des villageois · **O** couper ou remettre les voix · **J** sous-titre du narrateur.
 
-**Son** : un narrateur IA raconte à voix haute les moments forts (voix « siwis » ; sous-titre en option, touche **J**) ; chaque bulletin de la mairie déclenche une sirène ; la pluie et l'eau montent avec la crue. La voix est fabriquée par Piper dans la passerelle, sans Internet ; c'est la seule voix. Le narrateur ne raconte que des événements publiés par la simulation : sa phrase est écartée si elle contient un chiffre absent du fait, et la phrase écrite sans LLM est dite à la place.
+**Son** : un narrateur IA raconte à voix haute les moments forts (voix « siwis » ; sous-titre en option, touche **J**) ; il annonce aussi par les yeux de qui on voit (touche **V**) ; chaque bulletin de la mairie déclenche une sirène ; la pluie et l'eau montent avec la crue. La voix est fabriquée par Piper dans la passerelle, sans Internet ; c'est la seule voix. Le narrateur ne raconte que des événements publiés par la simulation : sa phrase est écartée si elle contient un chiffre absent du fait, et la phrase écrite sans LLM est dite à la place.
 
 ## Analyser
 

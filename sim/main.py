@@ -484,6 +484,8 @@ class World:
         elif t == "pause": s.clock.pause(); await s.emit("run.paused", None)
         elif t == "resume": s.clock.resume(); await s.emit("run.resumed", None)
         elif t == "network_down": await s.network_down()
+        elif t == "regard" and s.narr and c.get("agent") in s.agents:       # Godot voit par les yeux d'un habitant : le narrateur le dit
+            await s.emit("narration", None, **s.narr.regard(s.agents[c["agent"]], REFUGES))
         elif t == "set_speed" and s.clock.scale > 0:
             try: v = max(.5, min(SPEED_MAX, float(c.get("scale", 1))))
             except (TypeError, ValueError): v = s.clock.scale
