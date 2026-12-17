@@ -3,6 +3,7 @@
   python tools/etude_parametres.py rapport   -> tableaux Markdown (effet des paramètres, comportements par profil, règles / LLM)
   python tools/etude_parametres.py compare   -> seulement la comparaison règles / LLM
   python tools/etude_parametres.py presque   -> situations presque identiques : 20 graines, puis la même chose avec l'alerte 1 min plus tard
+  python tools/etude_parametres.py presque_llm -> la même étude avec 20 agents LLM (même graine rejouée 4 fois, 5 graines, alerte 1 min plus tard)
 Les réglages de la page Villageois sont ignorés (VILLAGEOIS_FILE inexistant) : seuls les paramètres de la grille changent."""
 import glob, json, os, statistics, subprocess, sys
 
@@ -151,6 +152,68 @@ def compare():
 PRESQUE = {"ref": "09:05", "alerte_1min_plus_tard": "09:06"}         # 5. situations presque identiques (rapport, section 6.6)
 PRESQUE_SEEDS = 20
 
+def lire_presque(dossier):
+    """Les runs terminés d'un dossier de l'étude « presque identique » : graine, indicateurs finaux, victimes, exposés,
+    devenir de chaque habitant, agents LLM et incidents."""
+    out = []
+    for f in sorted(glob.glob(f"{dossier}/*.jsonl")):
+        s = e = None; vic, exp = set(), set()
+        for l in open(f, encoding="utf-8"):
+            ev = json.loads(l); t = ev["type"]
+            if t == "run.start": s = ev["data"]
+            elif t == "run.end": e = ev["data"]
+            elif t == "agent.victim": vic.add(ev["agent"])
+            elif t == "agent.distress": exp.add(ev["agent"])
+        if s and e: out.append({"fichier": f, "seed": s["seed"], "i": e["indicators"], "vic": vic, "exp": exp, "llm": set(e.get("llm_agents", [])),
+                                "inc": e.get("incidents_by_kind", {}), "fin": {a["id"]: "victime" if a["id"] in vic else a["state"] for a in e["agents"]}})
+    return out
+
+def mm(v):
+    """Formate « moyenne ± écart-type (min à max) »."""
+    return f"{statistics.mean(v):.1f} ± {statistics.stdev(v):.1f} ({min(v)} à {max(v)})" if len(v) > 1 else str(v[0])
+
+def tableau_presque(series):
+    """Tableau Markdown des séries : au refuge, à l'abri ailleurs, victimes, exposés, départ moyen."""
+    print("| mesure | " + " | ".join(series) + " |\n|---|" + "---|" * len(series))
+    for lab, f in (("au refuge", lambda r: r["i"]["safe"]), ("à l'abri ailleurs", lambda r: r["i"]["sheltered"]), ("victimes", lambda r: len(r["vic"])),
+                   ("exposés à l'eau", lambda r: len(r["exp"])), ("départ moyen (min après 09:00)", lambda r: r["i"]["depart_delay_avg"])):
+        print(f"| {lab} | " + " | ".join(mm([f(r) for r in v]) for v in series.values()) + " |")
+
+def changements(a, b):
+    """Nombre d'habitants dont le devenir final (au refuge, à l'abri, victime…) diffère entre deux runs."""
+    return sum(a["fin"][k] != b["fin"].get(k) for k in a["fin"])
+
+def presque_llm():
+    """La même étude avec 20 agents LLM (A04, A05, A06, A11 et 16 voisins) : la même graine rejouée 4 fois (seul le LLM
+    varie), 5 graines avec l'alerte à 09:05, puis les mêmes avec l'alerte à 09:06. Environ 6 à 12 min par run sur GPU."""
+    out = "data/etude_presque_llm"
+    base = {**REF, "REGLES_EAU": "realiste"}
+    commun = ["-e", "KAFKA=", "-e", "TIME_SCALE=0", "-e", "MODE=sync", "-e", "LLM_AGENTS=A04,A05,A06,A11", "-e", "LLM_EXTRA=16", "-e", "LLM_BACKENDS=local",
+              "-e", "MEMOIRE=ram", "-e", "VILLAGEOIS_FILE=/nonexistent"]
+    def lancer(nom, seed, batch, maj):
+        """Lance un lot de runs LLM dans le conteneur sim."""
+        env = [*commun, "-e", f"BATCH={batch}", "-e", f"SEED={seed}", "-e", f"RUNS_DIR=/{out}/{nom}"] + [x for k, v in {**base, "UPDATE_AT": maj}.items() for x in ("-e", f"{k}={v}")]
+        subprocess.run(["docker", "compose", "run", "--rm", "--no-deps", *env, "sim"], check=True, env={**os.environ, "MSYS_NO_PATHCONV": "1"})
+    while len(lire_presque(f"{out}/meme_graine")) < 4: lancer("meme_graine", 1, 1, "09:05")
+    if not lire_presque(f"{out}/ref"): lancer("ref", 2, 4, "09:05")
+    if not lire_presque(f"{out}/alerte_1min_plus_tard"): lancer("alerte_1min_plus_tard", 1, 5, "09:06")
+    meme = lire_presque(f"{out}/meme_graine")
+    ref = {r["seed"]: r for r in lire_presque(f"{out}/ref")}; ref[1] = meme[0]
+    tard = {r["seed"]: r for r in lire_presque(f"{out}/alerte_1min_plus_tard")}
+    tableau_presque({"même graine, 4 fois (09:05)": meme, "graines 1 à 5 (09:05)": list(ref.values()), "graines 1 à 5 (09:06)": list(tard.values())})
+    paires = [(a, b) for i, a in enumerate(meme) for b in meme[i + 1:]]
+    llm = meme[0]["llm"]; varie = [k for k in meme[0]["fin"] if len({r["fin"][k] for r in meme}) > 1]
+    print(f"\n**Même graine rejouée** : habitants dont le devenir change entre deux répétitions : {mm([changements(a, b) for a, b in paires])} ; "
+          f"sur les 4 répétitions, {len(varie)} habitants n'ont pas toujours le même sort, dont {sum(k in llm for k in varie)} agents LLM "
+          f"et {sum(k not in llm for k in varie)} habitants à règles.")
+    seeds = sorted(set(ref) & set(tard))
+    print(f"\n**Même graine, alerte 1 min plus tard** : moins d'arrivées au refuge dans {sum(tard[s]['i']['safe'] < ref[s]['i']['safe'] for s in seeds)} "
+          f"runs sur {len(seeds)} ; habitants dont le devenir change : {mm([changements(ref[s], tard[s]) for s in seeds])}")
+    inc = {}
+    for r in {r["fichier"]: r for r in [*meme, *ref.values(), *tard.values()]}.values():   # chaque run une seule fois
+        for k, v in r["inc"].items(): inc[k] = inc.get(k, 0) + v
+    print("\nIncidents LLM (tous les runs) :", inc)
+
 def presque():
     """Mêmes règles, même quartier, mêmes 12 habitants de la fiche : seule la graine change (20 runs), puis les mêmes graines
     avec l'alerte une minute plus tard. Mesure ce qui varie d'un run à l'autre, et ce qu'une minute change, graine par graine."""
@@ -161,26 +224,8 @@ def presque():
         env = ["-e", "KAFKA=", "-e", f"BATCH={PRESQUE_SEEDS}", "-e", "SEED=1", "-e", "TIME_SCALE=0", "-e", "MODE=sync", "-e", "LLM_EXTRA=0", "-e", "LLM_AGENTS=none",
                "-e", "MEMOIRE=ram", "-e", "VILLAGEOIS_FILE=/nonexistent", "-e", f"RUNS_DIR=/{out}/{name}"] + [x for k, v in cfg.items() for x in ("-e", f"{k}={v}")]
         subprocess.run(["docker", "compose", "run", "--rm", "--no-deps", *env, "sim"], check=True, env={**os.environ, "MSYS_NO_PATHCONV": "1"})
-    runs = {}
-    for name in PRESQUE:
-        runs[name] = {}
-        for f in sorted(glob.glob(f"{out}/{name}/*.jsonl")):
-            s = e = None; vic, exp = set(), set()
-            for l in open(f, encoding="utf-8"):
-                ev = json.loads(l); t = ev["type"]
-                if t == "run.start": s = ev["data"]
-                elif t == "run.end": e = ev["data"]
-                elif t == "agent.victim": vic.add(ev["agent"])
-                elif t == "agent.distress": exp.add(ev["agent"])
-            if s and e: runs[name][s["seed"]] = {"i": e["indicators"], "vic": vic, "exp": exp,
-                                                 "fin": {a["id"]: "victime" if a["id"] in vic else a["state"] for a in e["agents"]}}
-    def mm(v):
-        """Formate « moyenne ± écart-type (min à max) »."""
-        return f"{statistics.mean(v):.1f} ± {statistics.stdev(v):.1f} ({min(v)} à {max(v)})"
-    print("| mesure | " + " | ".join(PRESQUE) + " |\n|---|---|---|")
-    for lab, f in (("au refuge", lambda r: r["i"]["safe"]), ("à l'abri ailleurs", lambda r: r["i"]["sheltered"]), ("victimes", lambda r: len(r["vic"])),
-                   ("exposés à l'eau", lambda r: len(r["exp"])), ("départ moyen (min après 09:00)", lambda r: r["i"]["depart_delay_avg"])):
-        print(f"| {lab} | " + " | ".join(mm([f(r) for r in runs[n].values()]) for n in PRESQUE) + " |")
+    runs = {name: {r["seed"]: r for r in lire_presque(f"{out}/{name}")} for name in PRESQUE}
+    tableau_presque({n: list(runs[n].values()) for n in PRESQUE})
     ref = runs["ref"]
     print("\n**Le même habitant de la fiche, selon la graine** (ref) : arrivées au refuge sur", len(ref), "runs")
     print(", ".join(f"{a} {sum(r['fin'].get(a) == 'arrived' for r in ref.values())}" for a in sorted({a for r in ref.values() for a in r["fin"] if a[1:].isdigit() and int(a[1:]) <= 12})))
@@ -193,4 +238,4 @@ def presque():
 
 if __name__ == "__main__":
     if sys.argv[1:] == ["compare"]: compare(); sys.exit()
-    {"run": run, "rapport": rapport, "presque": presque}[sys.argv[1] if len(sys.argv) > 1 else "rapport"]()
+    {"run": run, "rapport": rapport, "presque": presque, "presque_llm": presque_llm}[sys.argv[1] if len(sys.argv) > 1 else "rapport"]()

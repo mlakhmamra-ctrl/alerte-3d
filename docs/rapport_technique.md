@@ -329,8 +329,58 @@ Le contexte commun mesure ce que les habitants croient. Cette expérience montre
 
 **Limites.** Ce sont des agents à règles, dans une seule situation. Avancer l'alerte d'une minute change aussi l'ordre des
 tirages au hasard : les paires « même graine » ne sont pas parfaitement contrôlées. L'effet moyen est en revanche
-constant (19 runs sur 20). Il reste à faire la même expérience avec des agents LLM. Leurs réponses varient déjà d'un essai à l'autre : Adam ne
-choisit « partir » qu'une fois sur 10 à 09:28 ([scene_rumeur.md](scenes/scene_rumeur.md)).
+constant (19 runs sur 20). La même expérience avec des agents LLM est dans la section 6.7.
+
+### 6.7 La même expérience avec des agents LLM
+
+**Protocole.** La même situation que la section 6.6, avec la configuration par défaut : 20 habitants pensent avec un LLM (A04, A05, A06, A11 et 16 voisins ; `qwen2.5:7b` et `qwen2.5:0.5b` sur la carte graphique, température 0,7), et les 80 autres suivent leurs règles. La mémoire est en RAM, sans PostgreSQL. Un run dure 6 à 12 minutes, d'où moins de runs qu'avec les règles :
+
+- **même graine rejouée 4 fois** : tout est identique, y compris les tirages au hasard de la simulation ; seules les réponses du LLM peuvent changer ;
+- **graines 1 à 5**, alerte à 09:05 ;
+- **les mêmes graines**, alerte à **09:06**.
+
+Commande : `python tools/etude_parametres.py presque_llm` (runs dans `data/etude_presque_llm/`, non versionnés).
+
+| mesure | même graine, 4 fois (09:05) | graines 1 à 5 (09:05) | graines 1 à 5 (09:06) |
+| --- | --- | --- | --- |
+| au refuge | 40,8 ± 3,3 (37 à 44) | 41,4 ± 1,8 (39 à 43) | 34,8 ± 5,6 (28 à 43) |
+| à l'abri ailleurs | 58,8 ± 3,1 (56 à 63) | 58,0 ± 2,0 (56 à 61) | 64,2 ± 4,8 (57 à 70) |
+| victimes | 3,8 ± 1,3 (2 à 5) | 3,2 ± 0,8 (2 à 4) | 4,4 ± 1,1 (3 à 6) |
+| exposés à l'eau | 19,2 ± 1,3 (18 à 21) | 18,4 ± 2,6 (15 à 22) | 20,4 ± 2,5 (17 à 24) |
+| départ moyen (min après 09:00) | 9,8 ± 0,3 (9,5 à 10,1) | 9,7 ± 0,3 (9,4 à 10,1) | 10,2 ± 0,2 (10,0 à 10,4) |
+
+**Observation 1 : sans rien changer, le LLM suffit à changer le bilan.** Avec les règles seules, la même graine redonne
+exactement le même run : c'est ce que vérifie le test de reproductibilité. Avec les LLM, la même graine rejouée 4 fois
+donne 37 à 44 habitants au refuge et 2 à 5 victimes. Entre deux répétitions, **21 habitants sur 100 en moyenne** (14 à
+26) n'ont pas le même sort. Cette variation est aussi grande que celle obtenue en changeant de graine (39 à 43 au
+refuge) : le hasard des réponses du LLM pèse autant que tout le hasard de la simulation.
+
+**Observation 2 : le hasard du LLM se propage aux habitants à règles.** Sur les 4 répétitions, 36 habitants n'ont
+pas toujours le même sort. **Seuls 11 sont des agents LLM ; les 25 autres suivent des règles fixes.** Leurs règles
+n'ont pas changé : ce sont les messages reçus des agents LLM, et les places déjà prises dans les refuges, qui changent
+leur parcours. C'est l'émergence au sens de la fiche : une variation individuelle devient un résultat collectif différent.
+
+**Observation 3 : une minute de retard, un effet moins net qu'avec les règles.** Avec l'alerte à 09:06, il y a moins
+d'arrivées au refuge dans 4 runs sur 5, de 41,4 à 34,8 en moyenne. Il y a aussi un peu plus de victimes (4,4 contre 3,2).
+Mais 22 habitants changent de sort d'une paire à l'autre, presque autant qu'entre deux répétitions identiques (21). À
+l'échelle d'un run, on ne peut donc pas séparer l'effet de la minute de celui du LLM. Avec les règles, la même minute
+changeait le sort de 12 habitants, sans aucun bruit de fond (section 6.6). Avec 5 paires, la tendance va dans le même
+sens, mais elle ne suffit pas à la démontrer.
+
+**Observation 4 : avec 20 agents LLM, deux fois plus d'habitants arrivent au refuge.** La population est la même que
+dans la section 6.6, et seul le moteur de 20 habitants change. On compte pourtant environ 41 arrivées au refuge contre 19,
+et des départs plus précoces (9,7 contre 11,6 min après 09:00). L'École est pleine dans tous les runs, mais plus tôt
+(entre 09:11 et 09:27, contre 09:21 à 09:37). Les agents LLM partent plus tôt et prennent les places : la course aux
+refuges commence plus vite. Il s'agit d'**une seule situation** ; ce n'est pas une comparaison contrôlée règles / LLM
+(section 11.2).
+
+**Coût et incidents.** Il y a eu environ 145 appels au LLM par run. Sur les 13 runs, on compte 147 croyances sans
+source, 79 réponses illisibles (rattrapées par les règles) et **84 incidents `danger_ignored`** : un agent LLM voit
+30 cm d'eau ou plus et répond « pas de danger » (section 6.4).
+
+**Limites.** Il n'y a que 4 et 5 runs par série, un seul modèle (qwen2.5) avec une seule température, et une seule
+situation. La mémoire était en RAM : les runs avec PostgreSQL, plus lents, n'ont pas été refaits. Ces résultats
+décrivent ce qui s'est passé ; il faudrait plus de runs pour mesurer précisément l'effet de la minute avec des LLM.
 
 ## 7. Visualisation
 
