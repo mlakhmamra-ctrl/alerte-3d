@@ -73,7 +73,7 @@ class Narrateur:
                    + (f"{rate} habitants ne le reçoivent pas." if rate else "tous les habitants le reçoivent."), 8)
         elif t == "rumor":
             s.fait(f"Une rumeur anonyme prétend : « {d.get('text', '')[:90]} ». Cette rumeur est {'vraie' if d.get('true') else 'fausse'}.", 8)
-        elif t == "bridge.closed": s.fait("Le Pont Central vient de fermer, mais les habitants ne le savent pas encore.", 8)
+        elif t == "bridge.closed": s.fait("Le Pont Central vient de fermer, mais les habitants ne le savent pas encore.", 9)
         elif t == "network.down": s.fait("Le réseau mobile tombe : plus de téléphone ni de groupe du quartier.", 7)
         elif t == "refuge.full" and d.get("refuge") not in s.pleins:                 # une seule fois par refuge
             s.pleins.add(d.get("refuge"))
@@ -98,7 +98,7 @@ class Narrateur:
     def bilan(s):
         """Les chiffres du moment, en une phrase courte."""
         return (f"{len(s.partis)} habitants sont partis, {len(s.arrives)} sont au refuge"
-                + (f", {len(s.danger)} en danger" if s.danger else "") + (f", {len(s.victimes)} victimes" if s.victimes else "") + ".")
+                + (f", {len(s.danger)} en danger" if s.danger else "") + (f", {len(s.victimes)} victime{'s' if len(s.victimes) > 1 else ''}" if s.victimes else "") + ".")
 
     def pret(s, now, reel=None):
         """Vrai s'il est temps de parler : un moment fort attend et l'écart minimal est passé, ou rien depuis NARRATEUR_TOUS minutes.
