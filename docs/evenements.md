@@ -96,6 +96,7 @@ Godot envoie du JSON sur le WebSocket ; la passerelle le pose dans `alerte.comma
 | `{"type": "set_scenario", "scenario": "pont_ouvert"}` | relance un run avec l'autre scénario |
 | `{"type": "restart"}` | relance un run avec les mêmes réglages |
 | `{"type": "network_down"}` | coupe le réseau mobile maintenant |
+| `{"type": "camera", "agent": "A10", "fpv": true}` | régie (par exemple un script de tournage) : la caméra de Godot suit cet habitant, par ses yeux si `fpv` ; la simulation le renvoie dans son `command.ack` |
 | `{"type": "regard", "agent": "A10"}` | Godot passe par les yeux de cet habitant (touche V) : le narrateur l'annonce (`narration` avec `regard`), d'après son état réel (destination, ce qu'il croit du pont) |
 | `{"type": "set_speed", "scale": 10}` | change la vitesse du temps simulé tout de suite (0,5 à 60) ; répond par `run.speed` (**scale**) |
 | `{"type": "set_profiles", "profiles": {...}, "settings": {...}}` | interface de gestion : enregistre les habitants et réglages (`data/villageois.json`) et relance ; `{"type": "set_profiles", "reset": true}` les efface |

@@ -477,7 +477,8 @@ class World:
     async def command(s, c):
         """Exécute une commande venue de Godot par Kafka : alerte, rumeur, fermeture du pont, pause, reprise, coupure du réseau, vitesse, ou fin du run pour relancer avec d'autres réglages."""
         t = c.get("type"); now = s.clock.now(); s.last_cmd = c
-        await s.bus.send(ev_base("command.ack", None, {"cmd": t, "mode": s.mode, "paused": s.clock.paused}))
+        cam = {k: c[k] for k in ("agent", "fpv") if t == "camera" and k in c}   # régie : la caméra de Godot suit cet habitant
+        await s.bus.send(ev_base("command.ack", None, {"cmd": t, "mode": s.mode, "paused": s.clock.paused, **cam}))
         if t == "inject_alert": await s.bulletin("evacuation", now)
         elif t == "inject_rumor": await s.rumor(now, c.get("targets"))
         elif t == "close_bridge": await s.close_bridge()

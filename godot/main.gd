@@ -661,7 +661,12 @@ func _handle(txt: String) -> void:
 		"run.paused": paused = true
 		"run.resumed": paused = false
 		"command.ack":
-			if d.get("cmd") == "pause":
+			if d.get("cmd") == "camera" and agents.has(str(d.get("agent", ""))):   # régie (script de tournage) : suivre cet habitant, par ses yeux ou non
+				sel = str(d["agent"])
+				follow = true
+				fpv = bool(d.get("fpv", false))
+				fpv_look = Vector2.ZERO
+			elif d.get("cmd") == "pause":
 				paused = true
 			elif d.get("cmd") == "resume":
 				paused = false
