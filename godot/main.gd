@@ -53,6 +53,8 @@ var narr_fin := 0                   # heure (ms) où le sous-titre disparaît
 var narr_attente := {}              # seq -> [texte, heure (ms) au-delà de laquelle, sans voix reçue, il passe sans voix]
 var narr_file := []                 # [texte, voix] prêts : passent l'un après l'autre, jamais en même temps que la mairie
 var narr_voix := true               # touche O : couper / remettre la voix du narrateur
+var regard_t := 0.0                 # secondes passées par les yeux du même habitant (annonce du narrateur après 1,5 s)
+var regard_dit := ""                # habitant déjà annoncé par le narrateur
 var narr_sous_titre := false        # la narration est seulement dite, sans sous-titre (touche J : l'afficher aussi)
 var mairie_son := AudioStreamPlayer.new()  # sirène de la mairie à chaque bulletin (le narrateur attend qu'elle se taise)
 var sirene: AudioStreamWAV
@@ -452,8 +454,6 @@ func _on_button(id: String) -> void:
 				var ids := agents.keys()
 				ids.sort()
 				sel = ids[0]
-			if fpv and ws.get_ready_state() == WebSocketPeer.STATE_OPEN:   # le narrateur annonce par les yeux de qui on voit
-				ws.send_text(JSON.stringify({"type": "regard", "agent": sel}))
 		"network": _send({"type": "network_down"})
 		"faster", "slower":                              # vitesse du temps simulé, en cours de run
 			var cur_s: float = float(run_info.get("time_scale", 1.0))
@@ -499,6 +499,7 @@ func _name(id) -> String:
 # ---------- réseau ----------
 ## À chaque image : lit les messages du WebSocket, anime la scène, la caméra et l'interface ; en mode film, signale chaque image au rejeu.
 func _process(delta: float) -> void:
+	_regard(delta)
 	ws.poll()
 	var st := ws.get_ready_state()
 	if st == WebSocketPeer.STATE_OPEN:
@@ -530,6 +531,20 @@ func _process(delta: float) -> void:
 	_animate(delta)
 	_camera(delta)
 	_hud()
+
+## Vue par les yeux d'un habitant gardée 1,5 s : demande au narrateur de l'annoncer (commande « regard »), une fois par habitant.
+func _regard(delta: float) -> void:
+	if not fpv or sel == "":
+		regard_t = 0.0
+		regard_dit = ""
+		return
+	if sel == regard_dit:
+		return
+	regard_t += delta
+	if regard_t > 1.5 and ws.get_ready_state() == WebSocketPeer.STATE_OPEN:
+		ws.send_text(JSON.stringify({"type": "regard", "agent": sel}))
+		regard_dit = sel
+		regard_t = 0.0
 
 ## Traite un événement reçu de la simulation selon son type (départ, arrivée, message, croyance, eau, indicateurs, pont, rumeur…) et met à jour la scène et les panneaux.
 func _handle(txt: String) -> void:
