@@ -1,7 +1,7 @@
 # ALERTE 3D : rapport technique
 
 Projet « Mondes Vivants » (5A IABD, thématique ESSAIM). Version rendue : tag `rendu-final`.
-Auteurs : _à compléter (noms du binôme)_.
+Auteurs : Manal LAKHMAMRA et Fatima Ezzahra AIT BOUCHOAR.
 
 Ce rapport donne une vue d'ensemble du projet : la question posée, l'architecture, les choix techniques et leurs mesures, les agents, les indicateurs, les résultats et les limites. Chaque partie renvoie au document qui la détaille.
 
