@@ -55,6 +55,7 @@ var narr_texte := ""                # narration en attente de sa voix
 var narr_seq := -1                  # son numéro d'événement (la voix arrive avec le même seq)
 var narr_file := []                 # [texte, voix] prêts : passent l'un après l'autre, jamais en même temps que la mairie
 var narr_voix := true               # touche O : couper / remettre la voix du narrateur
+var narr_sous_titre := false        # la narration est seulement dite, sans sous-titre (touche J : l'afficher aussi)
 var mairie_son := AudioStreamPlayer.new()  # alerte : sirène, puis le bulletin lu par la voix de la mairie (message « alerte.audio »)
 var mairie_voix: AudioStreamWAV           # bulletin en attente : il passe quand la sirène se tait
 var sirene: AudioStreamWAV
@@ -359,7 +360,7 @@ func _ui() -> void:
 	help_lbl.modulate = Color(1, 1, 1, 0.5)
 	help_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	help_lbl.custom_minimum_size = Vector2(316, 0)
-	help_lbl.text = "Clic sur un habitant ou sa fiche : sa mémoire · clic droit + glisser : tourner · molette : zoom · ZQSD/WASD : déplacer · T : vue du dessus · Tab : habitant suivant · V : voir par ses yeux · + / − : accélérer, ralentir · H : gérer les villageois · P : flou miniature · I : masquer les panneaux · O : voix du narrateur"
+	help_lbl.text = "Clic sur un habitant ou sa fiche : sa mémoire · clic droit + glisser : tourner · molette : zoom · ZQSD/WASD : déplacer · T : vue du dessus · Tab : habitant suivant · V : voir par ses yeux · + / − : accélérer, ralentir · H : gérer les villageois · P : flou miniature · I : masquer les panneaux · O : voix du narrateur · J : sous-titre du narrateur"
 	rv.add_child(help_lbl)
 	haut_droit = [ind_lbl, chart, leg]
 	if "--film=1" in OS.get_cmdline_user_args():
@@ -1002,6 +1003,7 @@ func _unhandled_input(e: InputEvent) -> void:
 			KEY_K: _on_button("network")
 			KEY_H: _on_button("admin")
 			KEY_I: _on_button("text")
+			KEY_J: narr_sous_titre = not narr_sous_titre    # sous-titre du narrateur : afficher / cacher
 			KEY_O:                                    # voix du narrateur : couper / remettre (le sous-titre reste)
 				narr_voix = not narr_voix
 				if not narr_voix:
@@ -1137,7 +1139,7 @@ func _hud() -> void:
 	var parle := narr_son.playing or mairie_son.playing        # la pluie baisse quand une voix parle
 	var cible := linear_to_db(0.08 + 0.5 * storm) - (9.0 if parle else 0.0)
 	pluie_son.volume_db = lerp(pluie_son.volume_db, cible, 0.05)
-	narr_lbl.visible = suivi == "" and Time.get_ticks_msec() < narr_fin and narr_lbl.text != ""
+	narr_lbl.visible = narr_sous_titre and suivi == "" and Time.get_ticks_msec() < narr_fin and narr_lbl.text != ""
 	var gauche: float = 324.0 if show_text else 0.0
 	var droite: float = _bord_droit() if show_text else vs.x
 	narr_lbl.position.x = (gauche + droite - narr_lbl.size.x) * 0.5

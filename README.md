@@ -124,9 +124,9 @@ orbe au-dessus de la tête = agent LLM, impulsions entre habitants = messages. *
 
 **Injecter un événement en direct** : **A** alerte · **U** rumeur · **B** fermer le pont · **K** couper le réseau.
 Autres touches : **Espace** pause · **R** relancer · **+ / −** vitesse du temps · **V** vue à la première personne ·
-**H** gestion des villageois · **O** couper ou remettre les voix.
+**H** gestion des villageois · **O** couper ou remettre les voix · **J** sous-titre du narrateur.
 
-**Son** : un narrateur IA raconte les moments forts (sous-titre en bas, voix « siwis ») ; chaque bulletin de la mairie est précédé d'une sirène et lu par la même voix ; la pluie et l'eau montent avec la crue. Les voix sont fabriquées par Piper dans la passerelle, sans Internet. Le narrateur ne raconte que des événements publiés par la simulation : sa phrase est écartée si elle contient un chiffre absent du fait, et la phrase écrite sans LLM est dite à la place.
+**Son** : un narrateur IA raconte à voix haute les moments forts (voix « siwis » ; sous-titre en option, touche **J**) ; chaque bulletin de la mairie est précédé d'une sirène et lu par la même voix ; la pluie et l'eau montent avec la crue. Les voix sont fabriquées par Piper dans la passerelle, sans Internet. Le narrateur ne raconte que des événements publiés par la simulation : sa phrase est écartée si elle contient un chiffre absent du fait, et la phrase écrite sans LLM est dite à la place.
 
 ## Analyser
 

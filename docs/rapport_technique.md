@@ -395,7 +395,7 @@ décrivent ce qui s'est passé ; il faudrait plus de runs pour mesurer précisé
 moments forts : bulletin, rumeur, pont fermé, réseau coupé, refuge plein, premier habitant en danger, victimes. Il parle au
 plus une fois toutes les 2 minutes simulées (et 20 secondes réelles, pour ne pas parler sans arrêt en accéléré), et toutes les 10 minutes sinon. Il ne lit que les événements publiés par la
 simulation. Le LLM (`qwen2.5:7b`, avec son propre client : les mesures des habitants ne changent pas) redit le fait le plus
-important en une phrase. La passerelle la fait lire par Piper, une voix française locale, et Godot l'affiche en sous-titre.
+important en une phrase. La passerelle la fait lire par Piper, une voix française locale, et Godot la fait entendre (sous-titre en option, touche J).
 Chaque bulletin de la mairie est précédé d'une sirène et lu par la même voix, annoncé « Message de la mairie ». Un fond de pluie et d'eau suit la crue.
 La narration est un événement du run (`narration`) : elle est rejouée telle quelle, sans LLM.
 
