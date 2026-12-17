@@ -93,6 +93,7 @@ LLM_BIG=qwen2.5:3b
 | `MONDE`                   | `etendu` (3 quartiers, 5 refuges) ou `fiche` (plan exact de la fiche, 2 refuges)                                                                | `etendu`                       |
 | `MEMOIRE`                 | `postgres` (repli automatique en RAM) ou `ram`                                                                                                  | `postgres`                     |
 | `REGLES_EAU`              | réflexes face à l'eau : `realiste` (une croyance fausse expose au danger, abris parfois de plain-pied) ou `prudent` (ancien comportement) | `realiste`                     |
+| `NARRATEUR`               | narrateur IA en direct : une phrase dite à voix haute et sous-titrée après chaque moment fort (`1`) ou rien (`0`) | `1` |
 | `SEED`                    | graine du hasard                                                                                                                                    | `1`                            |
 
 Quel modèle selon la machine : [docs/architecture.md, section 5](docs/architecture.md#5-quel-llm-choisir). Le mode et la vitesse se changent aussi en direct depuis Godot.
@@ -123,7 +124,9 @@ orbe au-dessus de la tête = agent LLM, impulsions entre habitants = messages. *
 
 **Injecter un événement en direct** : **A** alerte · **U** rumeur · **B** fermer le pont · **K** couper le réseau.
 Autres touches : **Espace** pause · **R** relancer · **+ / −** vitesse du temps · **V** vue à la première personne ·
-**H** gestion des villageois.
+**H** gestion des villageois · **O** couper ou remettre les voix.
+
+**Son** : un narrateur IA raconte les moments forts (sous-titre en bas, voix « siwis ») ; chaque bulletin de la mairie est précédé d'une sirène et lu par une autre voix (« tom ») ; la pluie et l'eau montent avec la crue. Les voix sont fabriquées par Piper dans la passerelle, sans Internet. Le narrateur ne raconte que des événements publiés par la simulation : sa phrase est écartée si elle contient un chiffre absent du fait, et la phrase écrite sans LLM est dite à la place.
 
 ## Analyser
 

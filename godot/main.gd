@@ -46,7 +46,18 @@ var why_panel: PanelContainer       # pourquoi cette décision et pas une autre 
 var why_lbl := RichTextLabel.new()
 var why_fs := 13                    # taille du texte : réduite si l'explication dépasse l'écran
 var why_attente := 0                # images à attendre (mise en page) avant de mesurer de nouveau
-var why_sel := ""                   # vue générale expliquée : habitant choisi par l'explication (sa fiche reste fermée)
+var why_sel := ""
+var narr_lbl := Label.new()          # narrateur IA (événement « narration », sim/narrateur.py) : sous-titre façon film, en bas
+var narr_son := AudioStreamPlayer.new()   # sa voix : WAV Piper reçu de la passerelle (message « narration.audio »)
+var narr_fin := 0                   # heure (ms) où le sous-titre disparaît
+var narr_attente := 0               # heure (ms) au-delà de laquelle, sans WAV reçu, on lit avec la voix de l'ordinateur
+var narr_texte := ""                # narration en attente de sa voix
+var narr_voix := true               # touche O : couper / remettre la voix du narrateur
+var narr_id := ""                   # voix française de l'ordinateur, en secours ("" : aucune)
+var mairie_son := AudioStreamPlayer.new()  # alerte : sirène, puis le bulletin lu par la voix de la mairie (message « alerte.audio »)
+var mairie_voix: AudioStreamWAV           # bulletin en attente : il passe quand la sirène se tait
+var sirene: AudioStreamWAV
+var pluie_son := AudioStreamPlayer.new()   # fond sonore de la crue : pluie et eau, plus fort quand l'eau monte                   # vue générale expliquée : habitant choisi par l'explication (sa fiche reste fermée)
 var crue_rate := 0.0
 var network_up := true
 var cine := false
@@ -347,7 +358,7 @@ func _ui() -> void:
 	help_lbl.modulate = Color(1, 1, 1, 0.5)
 	help_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	help_lbl.custom_minimum_size = Vector2(316, 0)
-	help_lbl.text = "Clic sur un habitant ou sa fiche : sa mémoire · clic droit + glisser : tourner · molette : zoom · ZQSD/WASD : déplacer · T : vue du dessus · Tab : habitant suivant · V : voir par ses yeux · + / − : accélérer, ralentir · H : gérer les villageois · P : flou miniature · I : masquer les panneaux"
+	help_lbl.text = "Clic sur un habitant ou sa fiche : sa mémoire · clic droit + glisser : tourner · molette : zoom · ZQSD/WASD : déplacer · T : vue du dessus · Tab : habitant suivant · V : voir par ses yeux · + / − : accélérer, ralentir · H : gérer les villageois · P : flou miniature · I : masquer les panneaux · O : voix du narrateur"
 	rv.add_child(help_lbl)
 	haut_droit = [ind_lbl, chart, leg]
 	if "--film=1" in OS.get_cmdline_user_args():
@@ -368,6 +379,31 @@ func _ui() -> void:
 	why_lbl.custom_minimum_size = Vector2(552, 0)
 	why_panel.add_child(why_lbl)
 	why_panel.visible = false
+	var couche := CanvasLayer.new()                  # sa propre couche : reste visible quand on masque les panneaux (I)
+	couche.layer = 5
+	add_child(couche)
+	narr_lbl.add_theme_font_size_override("font_size", 25)
+	narr_lbl.add_theme_color_override("font_color", Color(1, 1, 1))
+	narr_lbl.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.9))
+	narr_lbl.add_theme_constant_override("outline_size", 9)
+	narr_lbl.add_theme_color_override("font_shadow_color", Color(0, 0, 0, 0.6))
+	narr_lbl.add_theme_constant_override("shadow_offset_y", 3)
+	narr_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	narr_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	narr_lbl.custom_minimum_size = Vector2(820, 0)
+	narr_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	narr_lbl.visible = false
+	couche.add_child(narr_lbl)
+	add_child(narr_son)
+	add_child(mairie_son)
+	mairie_son.finished.connect(_mairie_suite)
+	sirene = _sirene()
+	pluie_son.stream = _pluie()
+	pluie_son.volume_db = -40.0
+	add_child(pluie_son)
+	var voix := DisplayServer.tts_get_voices_for_language("fr")
+	if not voix.is_empty():
+		narr_id = voix[0]
 	waiting.text = "En attente de la simulation…\nLancez « docker compose up » puis patientez (téléchargement des modèles au premier lancement)."
 	waiting.add_theme_font_size_override("font_size", 20)
 	waiting.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -602,6 +638,9 @@ func _handle(txt: String) -> void:
 			if d.get("general", false):                  # vue générale expliquée : montre l'habitant dont on parle
 				why_sel = str(ev.get("agent", "")) if d["texte"] != "" else ""
 				sel = why_sel
+		"narration": _narrer(d)
+		"narration.audio": _narrer_voix(ev)
+		"alerte.audio": _alerte_voix(ev)
 		"film.fin": get_tree().quit()                 # fermeture normale : Godot termine le fichier vidéo
 		"run.paused": paused = true
 		"run.resumed": paused = false
@@ -610,6 +649,92 @@ func _handle(txt: String) -> void:
 				paused = true
 			elif d.get("cmd") == "resume":
 				paused = false
+
+## Narration (sim/narrateur.py) : sous-titre façon film ; la voix (Piper) arrive juste après de la passerelle.
+func _narrer(d: Dictionary) -> void:
+	narr_lbl.text = str(d["text"])
+	narr_lbl.size.y = 0
+	narr_fin = Time.get_ticks_msec() + int(max(6.0, narr_lbl.text.split(" ").size() * 0.42) * 1000.0)
+	narr_texte = narr_lbl.text
+	narr_attente = Time.get_ticks_msec() + 4000       # pas de voix Piper d'ici là : voix de l'ordinateur
+
+## Voix du narrateur : WAV reçu de la passerelle, joué par Godot (donc aussi présent dans un enregistrement vidéo).
+func _narrer_voix(ev: Dictionary) -> void:
+	narr_texte = ""
+	var son := AudioStreamWAV.load_from_buffer(Marshalls.base64_to_raw(str(ev.get("wav", ""))))
+	if son == null:
+		return
+	narr_fin = max(narr_fin, Time.get_ticks_msec() + int((son.get_length() + 1.5) * 1000.0))
+	if narr_voix:
+		narr_son.stream = son
+		narr_son.play()
+
+## Bulletin de la mairie : la sirène d'abord, puis le message lu par la voix de la mairie.
+func _alerte_voix(ev: Dictionary) -> void:
+	mairie_voix = AudioStreamWAV.load_from_buffer(Marshalls.base64_to_raw(str(ev.get("wav", ""))))
+	if not narr_voix:
+		return
+	mairie_son.stream = sirene
+	mairie_son.play()
+
+## Fin d'un son de la mairie : après la sirène, le message.
+func _mairie_suite() -> void:
+	if mairie_son.stream == sirene and mairie_voix != null and narr_voix:
+		mairie_son.stream = mairie_voix
+		mairie_voix = null
+		mairie_son.play()
+
+## Sirène d'alerte (son fabriqué, aucun fichier) : deux montées et descentes de 3 s, entre 520 et 880 Hz.
+func _sirene() -> AudioStreamWAV:
+	var hz := 22050
+	var n := hz * 6
+	var data := PackedByteArray()
+	data.resize(n * 2)
+	var phase := 0.0
+	for i in n:
+		var t := float(i) / hz
+		var f := 700.0 - 180.0 * cos(TAU * t / 3.0)
+		phase += TAU * f / hz
+		var enveloppe: float = min(1.0, t * 4.0) * min(1.0, (6.0 - t) * 2.0)
+		var v := (sin(phase) + 0.3 * sin(2.0 * phase)) * 0.32 * enveloppe
+		data.encode_s16(i * 2, int(clamp(v, -1.0, 1.0) * 32767.0))
+	var w := AudioStreamWAV.new()
+	w.format = AudioStreamWAV.FORMAT_16_BITS
+	w.mix_rate = hz
+	w.data = data
+	return w
+
+## Fond sonore de pluie et d'eau (bruit filtré, 4 s en boucle, aucun fichier).
+func _pluie() -> AudioStreamWAV:
+	var hz := 22050
+	var n := hz * 4
+	var data := PackedByteArray()
+	data.resize(n * 2)
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 7
+	var bas := 0.0
+	var tres_bas := 0.0
+	for i in n:
+		var blanc := rng.randf_range(-1.0, 1.0)
+		bas += 0.18 * (blanc - bas)                 # pluie : bruit adouci
+		tres_bas += 0.02 * (blanc - tres_bas)       # grondement de l'eau
+		var goutte := rng.randf_range(-1.0, 1.0) * 0.5 if rng.randf() < 0.002 else 0.0
+		var v := bas * 0.55 + tres_bas * 2.2 + goutte
+		data.encode_s16(i * 2, int(clamp(v * 0.6, -1.0, 1.0) * 32767.0))
+	var w := AudioStreamWAV.new()
+	w.format = AudioStreamWAV.FORMAT_16_BITS
+	w.mix_rate = hz
+	w.data = data
+	w.loop_mode = AudioStreamWAV.LOOP_FORWARD
+	w.loop_end = n
+	return w
+
+## Voix de secours (aucune voix Piper reçue à temps) : la synthèse vocale française de l'ordinateur.
+func _narrer_secours() -> void:
+	if narr_texte != "" and Time.get_ticks_msec() > narr_attente:
+		if narr_voix and narr_id != "":
+			DisplayServer.tts_speak(narr_texte, narr_id, 60, 1.0, 1.05)
+		narr_texte = ""
 
 ## Début d'un run (run.start) : remet tout à zéro, construit le quartier, crée les habitants et leurs fiches.
 func _start(d: Dictionary) -> void:
@@ -868,6 +993,12 @@ func _unhandled_input(e: InputEvent) -> void:
 			KEY_K: _on_button("network")
 			KEY_H: _on_button("admin")
 			KEY_I: _on_button("text")
+			KEY_O:                                    # voix du narrateur : couper / remettre (le sous-titre reste)
+				narr_voix = not narr_voix
+				if not narr_voix:
+					DisplayServer.tts_stop()
+					narr_son.stop()
+				_banner("[color=#ffd27f]Voix du narrateur : %s[/color]" % ("activée" if narr_voix else "coupée"))
 			KEY_P:                                    # flou miniature (tilt-shift) : activer / couper
 				cam_attr.dof_blur_far_enabled = not cam_attr.dof_blur_far_enabled
 				cam_attr.dof_blur_near_enabled = cam_attr.dof_blur_far_enabled
@@ -992,6 +1123,18 @@ func _hud() -> void:
 	why_panel.position.x = vs.x - why_panel.size.x - 14.0
 	title_panel.position.x = (324 + _bord_droit() - title_panel.size.x) * 0.5
 	feed_panel.position.y = vs.y - feed_panel.size.y - 14
+	_narrer_secours()
+	if started and not pluie_son.playing:
+		pluie_son.play()
+	var parle := narr_son.playing or mairie_son.playing        # la pluie baisse quand une voix parle
+	var cible := linear_to_db(0.08 + 0.5 * storm) - (9.0 if parle else 0.0)
+	pluie_son.volume_db = lerp(pluie_son.volume_db, cible, 0.05)
+	narr_lbl.visible = suivi == "" and Time.get_ticks_msec() < narr_fin and narr_lbl.text != ""
+	var gauche: float = 324.0 if show_text else 0.0
+	var droite: float = _bord_droit() if show_text else vs.x
+	narr_lbl.position.x = (gauche + droite - narr_lbl.size.x) * 0.5
+	var dessous: float = fpv_panel.position.y if fpv_panel.visible else (feed_panel.position.y if feed_panel.visible and show_text else vs.y)
+	narr_lbl.position.y = dessous - narr_lbl.size.y - 14
 	for p in [left_panel, right_panel, title_panel]:  # suivi d'un habitant : pas d'informations que lui n'a pas
 		p.visible = suivi == ""
 	feed_panel.visible = suivi == "" and not feed.is_empty() and not fpv          # vue subjective : la fiche de l'habitant prend sa place

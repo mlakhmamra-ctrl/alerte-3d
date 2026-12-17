@@ -391,6 +391,24 @@ décrivent ce qui s'est passé ; il faudrait plus de runs pour mesurer précisé
 | **Gestion des villageois** ([admin/index.html](../admin/index.html))    | réglage des profils, connecté par WebSocket                                                                                                                                                                                                                                                             |
 | **Rejeu expliqué** ([tools/rejouer_3d.py](../tools/rejouer_3d.py))     | un run enregistré, rejoué dans Godot avec des explications à chaque moment clé, sans LLM                                                                                                                                                                                                              |
 
+**Narrateur IA et son** ([sim/narrateur.py](../sim/narrateur.py)). Pendant un run en direct, un narrateur raconte les
+moments forts : bulletin, rumeur, pont fermé, réseau coupé, refuge plein, premier habitant en danger, victimes. Il parle au
+plus une fois toutes les 5 minutes simulées, et toutes les 10 minutes sinon. Il ne lit que les événements publiés par la
+simulation. Le LLM (`qwen2.5:7b`, avec son propre client : les mesures des habitants ne changent pas) redit le fait le plus
+important en une phrase. La passerelle la fait lire par Piper, une voix française locale, et Godot l'affiche en sous-titre.
+Chaque bulletin de la mairie est précédé d'une sirène et lu par une autre voix. Un fond de pluie et d'eau suit la crue.
+La narration est un événement du run (`narration`) : elle est rejouée telle quelle, sans LLM.
+
+Les premiers essais (17 décembre 2026, run à 100 habitants) ont montré que le modèle 7b, quand on lui donnait plusieurs
+faits à la fois, **mélangeait les chiffres** (« 4 personnes sont victimes dans Voisin 79 », alors que Voisin 79 est un
+habitant), changeait « victime » en « blessé », et présentait **la rumeur comme un fait** (« le pont est fermé »).
+Nous avons donc :
+- donné au LLM un seul fait à la fois ;
+- écarté toute phrase qui contient un chiffre absent de ce fait, ou qui perd ou ajoute un mot clé (« rumeur », « victime », « danger », « fausse »…).
+
+La phrase écartée est remplacée par celle écrite sans LLM, et l'événement garde la raison du rejet (`rejet`).
+Sur un run complet en direct (`62d96e90`, 100 habitants), 7 phrases sur 9 viennent du LLM. Les 2 autres sont des phrases sans LLM : la rumeur et la première victime, que le LLM avait mal redites.
+
 ## 8. Déploiement et pipelines
 
 - **Modèles en local avec Ollama**, dans Docker. Ils sont téléchargés au premier lancement (environ 6 Go), puis gardés dans un volume.

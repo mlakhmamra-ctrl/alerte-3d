@@ -8,6 +8,7 @@ from corpus import DOCS
 from indicators import Indicators
 from llm import LLM, Stats, backends_from_env
 from memoire_pg import MemoirePG
+from narrateur import Narrateur
 from profiles import population, extra_llm_ids, apply_overrides, add_batch, CANAUX, MAX_AGENTS
 from rag import RAG
 from world import Flood, Streets, REFUGES, REFUGE_R, BRIDGE, CRUES, heightmap, hm, t_of, ekey, X0, X1, Z0, Z1, CELL, NX, NZ, RIVER_Z, RIVER_W, BED_Y, S as WORLD_SCALE, PASS_X, EXTENDED
@@ -47,6 +48,9 @@ FACE_DIST = 15.0                                             # m : à portée de
 SIREN_R = 90.0 * WORLD_SCALE                                 # m autour de la place : on entend la sirène de la mairie
 FAMILY_WAIT = float(env("FAMILY_WAIT", 5))                   # min : un habitant prêt attend au plus ce temps les autres membres de son foyer
 DELAY = {"face_a_face": (.1, .5), "telephone": (.3, 1.5), "groupe": (.5, 3.0)}   # min avant d'être lu, par canal
+NARRATEUR = env("NARRATEUR", "1") == "1"                    # narrateur IA (sim/narrateur.py) : seulement en direct (Kafka), jamais dans les tests ni les lots
+NARRATEUR_TOUS = float(env("NARRATEUR_TOUS", 10))            # min simulées sans moment fort avant que le narrateur reparle
+NARRATEUR_ECART = float(env("NARRATEUR_ECART", 5))           # min simulées au moins entre deux narrations
 SCENE = env("SCENE", "")                                     # enregistrement de scène : habitants suivis en détail (A04,A06 ; all = tous), voir docs/scene.md
 VILLAGEOIS = env("VILLAGEOIS_FILE", os.path.join(os.path.dirname(RUNS.rstrip("/")) or ".", "villageois.json"))   # réglages de l'interface de gestion
 
@@ -150,6 +154,10 @@ class World:
         if s.bridge_close_at: s.schedule.append((s.bridge_close_at, "close_bridge", {}))
         if PANNE_RESEAU != "none": s.schedule.append((t_of(PANNE_RESEAU), "network_down", {}))
         s.schedule.sort(key=lambda x: x[0]); s.t_evt = None; s.last_cmd = {}
+        s.narr = None
+        if NARRATEUR and KAFKA and not BATCH:                            # en direct seulement : les runs de test et d'étude restent identiques
+            s.narr = Narrateur(tous=NARRATEUR_TOUS, ecart=NARRATEUR_ECART, tier=env("NARRATEUR_MODELE", "big"))
+            if LLM_IDS: s.narr.llm = LLM(backends_from_env(env, OLLAMA), float(env("NARRATEUR_TIMEOUT", 30)), .4, Stats(), s.narr._incident)
 
     # ---------- événements ----------
     async def emit(s, typ, agent=None, **data):
@@ -157,6 +165,7 @@ class World:
         s.seq += 1; ev = ev_base(typ, agent, data, s.run, s.seq, round(s.t_evt if s.t_evt is not None else s.clock.now(), 3))
         s.file.write(json.dumps(ev, ensure_ascii=False) + "\n"); s.file.flush(); s.ind.feed(ev, full=False)
         if s.pg: s.pg.evenement(ev)
+        if s.narr and typ != "narration": s.narr.feed(ev)
         await s.bus.send(ev)
     def souvenir(s, a, t, text, tags, msg):                      # Agent.remember -> PostgreSQL
         """Recopie un souvenir d'habitant (Agent.remember) dans PostgreSQL, si la mémoire en base est active."""
@@ -498,13 +507,20 @@ class World:
         """Un run complet : run.start, boucle sync ou async jusqu'à T_END (ou un arrêt), puis run.end. Renvoie le bilan."""
         await s.emit_start()
         bg = [asyncio.create_task(s.metrics()), asyncio.create_task(s.commands(cmdq))]
+        if s.narr: bg.append(asyncio.create_task(s.narr.boucle(s)))
         if s.mode == "sync": await s.run_sync()
         else: await s.run_async()
         summary = s.summary()
+        if s.narr:                                                       # dernière narration : le bilan du scénario
+            bg[-1].cancel(); await asyncio.gather(bg[-1], return_exceptions=True)
+            try: await s.emit("narration", None, **await asyncio.wait_for(s.narr.raconter(s.clock.now(), final=True), 40))
+            except asyncio.TimeoutError: pass
+            summary.update(s.narr.snap())
         await s.emit("run.end", None, **summary)
         if s.pg: await s.pg.flush()                                     # le run complet est dans la base
         for b in bg: b.cancel()
         await s.llm.close(); s.file.close()
+        if s.narr and s.narr.llm: await s.narr.llm.close()
         return summary
 
     async def emit_start(s):

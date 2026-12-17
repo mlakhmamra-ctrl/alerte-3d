@@ -56,6 +56,7 @@ Les champs en **gras** sont obligatoires (vérifiés par la passerelle). Les aut
 | `metrics` | régulièrement | statistiques LLM et RAG du moment (appels, tokens, latence) ; memoire (`postgres` ou `ram`), pg_requetes, pg_ms (durée moyenne d'une recherche dans PostgreSQL), pg_vecteurs (pgvector actif), pg_souvenirs_vectorises (vecteurs de souvenirs calculés), pg_file (écritures en attente) |
 | `run.paused`, `run.resumed` | commande pause / reprise | — |
 | `run.end` | fin du run | **indicators** (valeurs finales) ; calls, calls_total, tokens_in, tokens_out, incidents, incidents_by_kind, temporal_violations, avg_latency_ms, p95_latency_ms, rag_*, memoire, pg_*, scenario, mode, seed, n_agents, llm_agents, update_at, rumor_at, agents (résumé par habitant) |
+| `narration` | narrateur IA ([sim/narrateur.py](../sim/narrateur.py)), en direct seulement : après un moment fort (au plus une fois toutes les 5 min simulées), sinon toutes les 10 min | **text** (la phrase dite), **source** (`llm` ou `modele` : phrase écrite sans LLM, quand celle du LLM n'est pas fidèle ou n'arrive pas) ; faits (les faits observés, du plus au moins important ; la phrase ne parle que du premier), t_faits, model, latency_ms, rejet (pourquoi la phrase du LLM a été écartée) |
 
 ### Habitants
 
@@ -97,6 +98,13 @@ Godot envoie du JSON sur le WebSocket ; la passerelle le pose dans `alerte.comma
 | `{"type": "network_down"}` | coupe le réseau mobile maintenant |
 | `{"type": "set_speed", "scale": 10}` | change la vitesse du temps simulé tout de suite (0,5 à 60) ; répond par `run.speed` (**scale**) |
 | `{"type": "set_profiles", "profiles": {...}, "settings": {...}}` | interface de gestion : enregistre les habitants et réglages (`data/villageois.json`) et relance ; `{"type": "set_profiles", "reset": true}` les efface |
+
+### Voix (passerelle → Godot, WebSocket seulement)
+
+La passerelle lit avec Piper (voix françaises locales, sans Internet ni LLM) chaque `narration` (voix « siwis ») et chaque
+`official.bulletin` (voix « tom », la mairie), puis envoie le son à Godot : `{"type": "narration.audio" ou "alerte.audio",
+"run_id", "seq" (l'événement lu), "wav" (WAV en base64)}`. Ces messages ne passent ni par Kafka ni par le JSONL : le son se
+refait à partir du texte, y compris au rejeu. Godot joue une sirène avant chaque bulletin, et un fond de pluie et d'eau qui suit la crue.
 
 ### Indicateurs (passerelle → Godot et `alerte.indicators`)
 
