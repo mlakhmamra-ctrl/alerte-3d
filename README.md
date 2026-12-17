@@ -34,7 +34,7 @@ Projet « Mondes Vivants » (5A IABD, thématique ESSAIM). Pendant une crue, les
 ## Prérequis
 
 - **Docker Desktop** (Docker Compose 2.24 ou plus récent), avec environ 10 Go libres : les modèles font environ 6 Go.
-- **Godot 4.3 ou plus récent**, version standard (pas .NET), pour la scène 3D.
+- **Godot 4.7** (version utilisée et testée), version standard (pas .NET), pour la scène 3D.
 - **Python 3.12** seulement pour les outils lancés hors Docker (rejeu expliqué dans Godot, analyses, tests) :
   `pip install -r requirements-dev.txt`.
 - Facultatif : une **carte NVIDIA** (8 Go de mémoire vidéo conseillés) pour des LLM rapides. Sans elle, tout tourne sur le processeur, plus lentement, ou avec des API distantes.

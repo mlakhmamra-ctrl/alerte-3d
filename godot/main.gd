@@ -1,5 +1,5 @@
 extends Node3D
-# ALERTE 3D — client Godot 4.3+. Reçoit les événements de la simulation par la passerelle (Kafka -> WebSocket)
+# ALERTE 3D — client Godot 4.7. Reçoit les événements de la simulation par la passerelle (Kafka -> WebSocket)
 # et envoie les commandes de l'observateur (alerte, rumeur, fermeture du pont, pause, relance).
 # La scène ne décide rien : elle montre ce que la simulation publie, synchronisé sur l'horloge simulée.
 
