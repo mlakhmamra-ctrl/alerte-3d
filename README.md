@@ -84,6 +84,7 @@ LLM_BIG=qwen2.5:3b
 | `MODE`                    | **mode d'exécution** : `async` (chacun à son rythme, la latence du LLM coûte du temps) ou `sync` (pas de 30 s, on attend le plus lent) | `async`                        |
 | `LLM_BIG`, `LLM_SMALL`  | **les deux modèles** (grand et petit), noms Ollama ou de l'API                                                                               | `qwen2.5:7b`, `qwen2.5:0.5b` |
 | `LLM_BACKENDS`            | où envoyer les appels LLM (`local`, `groq`…, plusieurs possibles)                                                                             | `local`                        |
+| `OLLAMA_COUCHES_GPU`      | couches du grand modèle mises sur la carte graphique (le reste sur le processeur), pour laisser de la mémoire à Godot sur une carte de 8 Go ; vide : Ollama décide | vide                           |
 | `EMBED_MODEL`             | modèle d'embeddings du RAG                                                                                                                         | `nomic-embed-text`             |
 | `TIME_SCALE`              | vitesse du temps (1 = temps réel, un run dure 1 h)                                                                                                 | `1`                            |
 | `SCENARIO`                | `pont_ferme` (le pont ferme à 09:20) ou `pont_ouvert` (la rumeur est fausse)                                                                   | `pont_ferme`                   |
@@ -126,7 +127,7 @@ orbe au-dessus de la tête = agent LLM, impulsions entre habitants = messages. *
 Autres touches : **Espace** pause · **R** relancer · **+ / −** vitesse du temps · **V** vue à la première personne ·
 **H** gestion des villageois · **O** couper ou remettre les voix · **J** sous-titre du narrateur.
 
-**Son** : un narrateur IA raconte à voix haute les moments forts (voix « siwis » ; sous-titre en option, touche **J**) ; il annonce aussi par les yeux de qui on voit (touche **V**) ; chaque bulletin de la mairie déclenche une sirène ; la pluie et l'eau montent avec la crue. La voix est fabriquée par Piper dans la passerelle, sans Internet ; c'est la seule voix. Le narrateur ne raconte que des événements publiés par la simulation : sa phrase est écartée si elle contient un chiffre absent du fait, et la phrase écrite sans LLM est dite à la place.
+**Son** : un narrateur IA raconte à voix haute les moments forts (voix « siwis » ; sous-titre en option, touche **J**) ; il présente le run au départ (paramètres, run réel), annonce par les yeux de qui on voit (touche **V**), commente la fiche d'un habitant gardée ouverte (sa mémoire, sa justification), les paliers des indicateurs et, à la fin, ce que le run montre ; un badge **EN DIRECT ×N** ou **REJEU ×N** reste affiché ; chaque bulletin de la mairie déclenche une sirène ; la pluie et l'eau montent avec la crue. La voix est fabriquée par Piper dans la passerelle, sans Internet ; c'est la seule voix. Le narrateur ne raconte que des événements publiés par la simulation : sa phrase est écartée si elle contient un chiffre absent du fait, et la phrase écrite sans LLM est dite à la place.
 
 ## Analyser
 

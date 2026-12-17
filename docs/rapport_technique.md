@@ -409,6 +409,13 @@ Nous avons donc :
 La phrase écartée est remplacée par celle écrite sans LLM, et l'événement garde la raison du rejet (`rejet`).
 Sur un run complet en direct (`62d96e90`, 100 habitants), 7 phrases sur 9 viennent du LLM. Les 2 autres sont des phrases sans LLM : la rumeur et la première victime, que le LLM avait mal redites.
 
+Pour la vidéo, le narrateur dit aussi, **sans LLM** (des chiffres ne doivent pas être redits de travers) : après 30 s simulées,
+les paramètres du run (habitants, agents LLM et modèles, mode) et qu'il s'agit d'un run réel ; le contenu d'une fiche gardée
+ouverte (dernier souvenir et justification, cités mot pour mot) ; les paliers des indicateurs d'émergence (contexte commun à
+50 % puis 75 %, 40 % des habitants vers le même refuge) ; et à la fin, ce que le run montre (au refuge, victimes, contexte commun
+moyen, part des habitants LLM et à règles au refuge, part des habitants qui connaissent l'état réel du pont). Godot affiche en permanence
+« EN DIRECT ×4 » ou « REJEU ×4 » (ou « PAUSE ») : le spectateur sait si le run est réel et s'il est accéléré.
+
 ## 8. Déploiement et pipelines
 
 - **Modèles en local avec Ollama**, dans Docker. Ils sont téléchargés au premier lancement (environ 6 Go), puis gardés dans un volume.

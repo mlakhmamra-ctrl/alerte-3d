@@ -57,6 +57,12 @@ var narr_file := []                 # [texte, voix] prêts : passent l'un après
 var narr_voix := true               # touche O : couper / remettre la voix du narrateur
 var regard_t := 0.0                 # secondes passées par les yeux du même habitant (annonce du narrateur après 3 s)
 var regard_dit := ""                # habitant déjà annoncé par le narrateur
+var fiche_t := 0.0                  # secondes passées sur la fiche ouverte du même habitant (commentée par le narrateur après 4 s)
+var fiche_sel := ""
+var hud_ms := 0                     # prochaine réécriture des textes (5 fois par seconde : les refaire à chaque image coûtait très cher avec 100 fiches)
+var hud_sel := ""
+var fiches_dites := {}              # habitants dont le narrateur a déjà commenté la fiche (une fois par habitant et par run)
+var badge := Label.new()            # « ● EN DIRECT ×4 » ou « ● REJEU ×4 » : run réel ou rejeu, et accélération, toujours visibles
 var narr_sous_titre := false        # la narration est seulement dite, sans sous-titre (touche J : l'afficher aussi)
 var mairie_son := AudioStreamPlayer.new()  # sirène de la mairie à chaque bulletin (le narrateur attend qu'elle se taise)
 var sirene: AudioStreamWAV
@@ -397,6 +403,18 @@ func _ui() -> void:
 	narr_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	narr_lbl.visible = false
 	couche.add_child(narr_lbl)
+	badge.add_theme_font_size_override("font_size", 22)
+	badge.add_theme_color_override("font_color", Color(1, 1, 1))
+	var bst := StyleBoxFlat.new()
+	bst.set_corner_radius_all(8)
+	bst.content_margin_left = 14
+	bst.content_margin_right = 14
+	bst.content_margin_top = 4
+	bst.content_margin_bottom = 4
+	badge.add_theme_stylebox_override("normal", bst)
+	badge.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	badge.visible = false
+	couche.add_child(badge)
 	add_child(narr_son)
 	add_child(mairie_son)
 	sirene = _sirene()
@@ -502,6 +520,7 @@ func _name(id) -> String:
 ## À chaque image : lit les messages du WebSocket, anime la scène, la caméra et l'interface ; en mode film, signale chaque image au rejeu.
 func _process(delta: float) -> void:
 	_regard(delta)
+	_fiche(delta)
 	ws.poll()
 	var st := ws.get_ready_state()
 	if st == WebSocketPeer.STATE_OPEN:
@@ -547,6 +566,19 @@ func _regard(delta: float) -> void:
 		ws.send_text(JSON.stringify({"type": "regard", "agent": sel}))
 		regard_dit = sel
 		regard_t = 0.0
+
+## Fiche d'un habitant gardée ouverte 4 s : demande au narrateur de la commenter (commande « fiche » : sa mémoire, sa justification), une fois par habitant.
+func _fiche(delta: float) -> void:
+	if fpv or sel == "" or not insp_panel.visible or sel != fiche_sel:
+		fiche_t = 0.0
+		fiche_sel = sel
+		return
+	if fiches_dites.has(sel):
+		return
+	fiche_t += delta
+	if fiche_t > 4.0 and not replay and ws.get_ready_state() == WebSocketPeer.STATE_OPEN:
+		ws.send_text(JSON.stringify({"type": "fiche", "agent": sel}))
+		fiches_dites[sel] = true
 
 ## Traite un événement reçu de la simulation selon son type (départ, arrivée, message, croyance, eau, indicateurs, pont, rumeur…) et met à jour la scène et les panneaux.
 func _handle(txt: String) -> void:
@@ -673,7 +705,7 @@ func _handle(txt: String) -> void:
 
 ## Narration (sim/narrateur.py) : on attend sa voix (Piper, envoyée juste après par la passerelle) pour l'afficher et la dire ensemble.
 func _narrer(d: Dictionary, seq: int) -> void:
-	narr_attente[seq] = [str(d["text"]), Time.get_ticks_msec() + 4000]     # pas de voix Piper d'ici là : sans voix
+	narr_attente[seq] = [str(d["text"]), Time.get_ticks_msec() + 25000]    # pas de voix Piper d'ici là (longue phrase, machine chargée) : sans voix
 
 ## Voix du narrateur : WAV reçu de la passerelle, mis en file avec son texte, joué par Godot (donc présent dans un enregistrement vidéo).
 func _narrer_voix(ev: Dictionary) -> void:
@@ -757,6 +789,7 @@ func _narrer_secours() -> void:
 
 ## Début d'un run (run.start) : remet tout à zéro, construit le quartier, crée les habitants et leurs fiches.
 func _start(d: Dictionary) -> void:
+	fiches_dites.clear()
 	run_info = d
 	started = true
 	paused = false
@@ -1133,6 +1166,10 @@ func _bord_droit() -> float:
 
 ## Met à jour les panneaux texte : heure, indicateurs, état du pont et du réseau, refuges, habitant sélectionné et sa dernière décision.
 func _hud() -> void:
+	var maj := Time.get_ticks_msec() >= hud_ms or sel != hud_sel
+	if maj:
+		hud_ms = Time.get_ticks_msec() + 200
+		hud_sel = sel
 	var vs := get_viewport().get_visible_rect().size
 	left_panel.size.y = vs.y - 28
 	right_panel.position.x = vs.x - right_panel.size.x - 12
@@ -1149,6 +1186,11 @@ func _hud() -> void:
 		_why_taille(why_fs - 1)
 	why_panel.position.x = vs.x - why_panel.size.x - 14.0
 	title_panel.position.x = (324 + _bord_droit() - title_panel.size.x) * 0.5
+	var ech: float = float(run_info.get("time_scale", 1))
+	badge.text = ("● REJEU" if replay else "● EN DIRECT") + ("  ·  PAUSE" if paused else "  ×%s" % (str(int(ech)) if ech == int(ech) else str(ech)))
+	(badge.get_theme_stylebox("normal") as StyleBoxFlat).bg_color = Color(0.2, 0.45, 0.85, 0.92) if replay else (Color(0.45, 0.45, 0.5, 0.92) if paused else Color(0.85, 0.1, 0.15, 0.92))
+	badge.visible = started
+	badge.position = Vector2(title_panel.position.x + (title_panel.size.x - badge.size.x) * 0.5, title_panel.position.y + title_panel.size.y + 8) if title_panel.visible else Vector2(vs.x * 0.5 - badge.size.x * 0.5, 14)
 	feed_panel.position.y = vs.y - feed_panel.size.y - 14
 	_narrer_secours()
 	if started and not pluie_son.playing:
@@ -1173,7 +1215,7 @@ func _hud() -> void:
 			cnt["distress"] = cnt.get("distress", 0) + 1
 	title_lbl.text = "[b]CRUE À RIVE-CLAIRE[/b]  [color=#8899aa]%s · scénario %s[/color]\n[color=#3ddc84]%d au refuge[/color] · [color=#f4f1e8]%d en route[/color] · [color=#f2b134]%d se préparent[/color] · [color=#e5484d]%d bloqué(s)[/color] · [color=#9b8cff]%d à l'abri hors refuge[/color] · [color=#8fa3b8]%d chez soi[/color] · [color=#ff4d5e]%d en danger[/color] · [color=#c8323a]%d victime(s)[/color]" % [
 		_hm(t_sim), run_info.get("scenario", "?"), cnt.get("arrived", 0), cnt.get("walking", 0), cnt.get("preparing", 0), cnt.get("blocked", 0), cnt.get("sheltered", 0), cnt.get("home", 0), cnt.get("distress", 0), cnt.get("victim", 0)]
-	for id in cards:                                  # fiches des habitants, mises à jour en continu
+	for id in (cards if maj else {}):                 # fiches des habitants, réécrites 5 fois par seconde
 		var v = agents.get(id)
 		if v == null:
 			continue
@@ -1201,7 +1243,7 @@ func _hud() -> void:
 	btns["fpv"].modulate = Color("ffe08a") if fpv else Color.WHITE
 	btns["network"].modulate = Color.WHITE if network_up else Color(1, 1, 1, 0.4)
 	btns["cine"].modulate = Color("ffe08a") if cine else Color.WHITE
-	if not ind.is_empty():
+	if maj and not ind.is_empty():
 		var msgs: Dictionary = ind.get("messages", {})
 		var load: Dictionary = ind.get("refuge_load", {})
 		var s := "[b]Indicateurs[/b]  [color=#8899aa](calculés en flux par la passerelle, %s)[/color]\n" % _hm(t_sim)
@@ -1231,8 +1273,9 @@ func _hud() -> void:
 	if fpv_panel.visible and suivi != "":
 		_suivi_hud(vs)
 	elif fpv_panel.visible:
-		_fpv_hud(vs)
-	if sel != "" and ainfo.has(sel) and not fpv:
+		if maj:
+			_fpv_hud(vs)
+	if maj and sel != "" and ainfo.has(sel) and not fpv:
 		var i: Dictionary = ainfo[sel]
 		var b: Dictionary = beliefs.get(sel, {})
 		var th: Dictionary = last_think.get(sel, {})

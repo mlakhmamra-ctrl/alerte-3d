@@ -157,7 +157,8 @@ class World:
         s.narr = None
         if NARRATEUR and KAFKA and not BATCH:                            # en direct seulement : les runs de test et d'étude restent identiques
             s.narr = Narrateur(tous=NARRATEUR_TOUS, ecart=NARRATEUR_ECART, tier=env("NARRATEUR_MODELE", "big"))
-            if LLM_IDS: s.narr.llm = LLM(backends_from_env(env, OLLAMA), float(env("NARRATEUR_TIMEOUT", 30)), .4, Stats(), s.narr._incident)
+            s.narr.indic = lambda: s.ind.snap({})                       # indicateurs d'émergence (sans avancer leur intégrale)
+            if LLM_IDS: s.narr.llm = LLM(backends_from_env(env, OLLAMA), float(env("NARRATEUR_TIMEOUT", 10)), .4, Stats(), s.narr._incident)
 
     # ---------- événements ----------
     async def emit(s, typ, agent=None, **data):
@@ -487,6 +488,8 @@ class World:
         elif t == "network_down": await s.network_down()
         elif t == "regard" and s.narr and c.get("agent") in s.agents:       # Godot voit par les yeux d'un habitant : le narrateur le dit
             await s.emit("narration", None, **s.narr.regard(s.agents[c["agent"]], REFUGES))
+        elif t == "fiche" and s.narr and c.get("agent") in s.agents:        # Godot garde la fiche d'un habitant ouverte : le narrateur la commente
+            await s.emit("narration", None, **s.narr.fiche(s.agents[c["agent"]]))
         elif t == "set_speed" and s.clock.scale > 0:
             try: v = max(.5, min(SPEED_MAX, float(c.get("scale", 1))))
             except (TypeError, ValueError): v = s.clock.scale
@@ -516,8 +519,9 @@ class World:
         summary = s.summary()
         if s.narr:                                                       # dernière narration : le bilan du scénario
             bg[-1].cancel(); await asyncio.gather(bg[-1], return_exceptions=True)
-            try: await s.emit("narration", None, **await asyncio.wait_for(s.narr.raconter(s.clock.now(), final=True), 40))
+            try: await s.emit("narration", None, **await asyncio.wait_for(s.narr.raconter(s.clock.now(), final=True, sans_llm=s.clock.scale > 10), 40))
             except asyncio.TimeoutError: pass
+            await s.emit("narration", None, **s.narr.conclusion())           # ce que le scénario montre
             summary.update(s.narr.snap())
         await s.emit("run.end", None, **summary)
         if s.pg: await s.pg.flush()                                     # le run complet est dans la base

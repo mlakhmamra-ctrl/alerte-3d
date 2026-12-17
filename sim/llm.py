@@ -4,7 +4,7 @@ Plusieurs API à la fois (LLM_BACKENDS) : chaque appel part vers l'API la moins 
 elle est mise de côté LLM_COOLDOWN secondes et l'appel repart vers la suivante. Moins de calcul en local, plus de débit.
 Le client ne « pense » pas : il envoie un prompt et renvoie un objet JSON validé. L'agent (agents.py) décide quoi en faire.
 Chaque appel est compté (appels, tokens, latence, API utilisée) pour le bilan de sobriété (E4)."""
-import asyncio, json, re, time
+import os, asyncio, json, re, time
 import httpx
 
 DRIFT = re.compile(r"en tant qu.(ia|assistant|intelligence)|je suis (une |un )?(ia|assistant|mod[eè]le)|as an ai|language model|mod[eè]le de langage", re.I)
@@ -54,6 +54,12 @@ class Stats:
                 "calls_by_api": dict(s.by_api), "api_fallbacks": s.fallbacks,
                 "avg_latency_ms": int(sum(lat) / max(1, len(lat))), "p95_latency_ms": int(lat[int(.95 * (len(lat) - 1))]) if lat else 0}
 
+def options_ollama(model, grand, **opt):
+    """Options d'un appel Ollama. OLLAMA_COUCHES_GPU (facultatif) : nombre de couches du grand modèle placées sur la carte graphique,
+    le reste sur le processeur, pour laisser de la mémoire à Godot sur une carte de 8 Go. Absent : Ollama décide seul."""
+    n = os.environ.get("OLLAMA_COUCHES_GPU", "")
+    return {**opt, "num_gpu": int(n)} if n.isdigit() and model == grand else opt
+
 class LLM:
     """Le client LLM partagé par tous les habitants : choisit l'API, envoie le prompt, vérifie la réponse JSON, compte tout et bascule vers une autre API en cas de panne."""
     def __init__(s, backends, timeout, temperature, stats, on_incident, cooldown=60.0):
@@ -78,7 +84,7 @@ class LLM:
             if b.provider != "ollama": continue
             for m in dict.fromkeys(b.models.values()):
                 try:
-                    await s.http.post(f"{b.url}/api/generate", timeout=900, json={"model": m, "prompt": "ok", "stream": False, "keep_alive": "30m", "options": {"num_predict": 1}})
+                    await s.http.post(f"{b.url}/api/generate", timeout=900, json={"model": m, "prompt": "ok", "stream": False, "keep_alive": "30m", "options": options_ollama(m, b.models.get("big"), num_predict=1)})
                     print("modèle prêt :", m, flush=True)
                 except Exception as ex: print("warmup", m, repr(ex), flush=True)
 
@@ -116,7 +122,7 @@ class LLM:
 
     async def _ollama(s, b, model, system, user, schema):
         """Appel à Ollama (/api/chat) avec le schéma JSON imposé (ou simple « json » pour une vieille version) ; renvoie le texte et les tokens."""
-        body = {"model": model, "stream": False, "keep_alive": "30m", "options": {"temperature": s.temp, "num_predict": 260},
+        body = {"model": model, "stream": False, "keep_alive": "30m", "options": options_ollama(model, b.models.get("big"), temperature=s.temp, num_predict=260),
                 "messages": [{"role": "system", "content": system}, {"role": "user", "content": user}]}
         for fmt in (schema, "json"):                                 # schéma strict d'abord, puis "json" pour un vieil Ollama
             r = await s.http.post(f"{b.url}/api/chat", timeout=s.timeout, json=dict(body, format=fmt))

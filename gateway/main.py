@@ -49,6 +49,7 @@ def charger_voix():
 def dire(typ, texte):
     """Texte -> WAV (octets) avec la voix du type ; heures et mots en capitales réécrits pour être bien lus."""
     texte = re.sub(r"\b0?(\d+) ?[h:] ?(\d\d)\b", lambda m: f"{m[1]} heures" + ("" if m[2] == "00" else f" {m[2]}"), texte)
+    texte = re.sub(r"\bLLM\b", "L L M", texte)                                    # sigle épelé
     texte = re.sub(r"\b[A-ZÉÈÀ]{3,}\b", lambda m: m[0].lower(), texte)             # « FERMÉ » se lit, ne s'épelle pas
     out = io.BytesIO()
     with wave.open(out, "wb") as w: voix[typ].synthesize_wav(texte, w)
