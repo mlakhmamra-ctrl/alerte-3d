@@ -465,6 +465,7 @@ func _on_button(id: String) -> void:
 			show_cells = not show_cells
 			if world.cells:
 				world.cells.visible = show_cells
+			_banner(("[color=#ffd23f]Cellules de crue affichées[/color] : carrés de 5 m colorés selon la hauteur d'eau (jaune peu, rouge beaucoup)%s" % ("" if crue_rate > 0.0 or level > -0.2 else " — rien à voir tant que l'eau n'a pas débordé de la rivière")) if show_cells else "Cellules de crue cachées (G pour les remontrer)")
 		"cine": cine = not cine
 		"follow": follow = not follow
 		"fpv":

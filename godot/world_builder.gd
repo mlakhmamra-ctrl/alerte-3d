@@ -461,7 +461,7 @@ func set_cells(depths: Array, level: float) -> void:
 			mm.set_instance_color(n, Color(0, 0, 0, 0))
 		else:
 			var c := Color("ffe066").lerp(Color("ff8c42"), clamp(dcm / 30.0, 0, 1)).lerp(Color("d7263d"), clamp((dcm - 30) / 25.0, 0, 1))
-			c.a = 0.26
+			c.a = 0.45
 			mm.set_instance_color(n, c)
 
 ## Dessine un tronçon de rue entre deux points (en morceaux qui suivent le relief).
