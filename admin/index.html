@@ -107,6 +107,7 @@ const COLS = [["name", "Nom", "text"], ["engine", "Moteur", "engine"], ["famille
   ["verifier", "Vérifie", "bool"], ["local_obs", "Veut voir", "bool"], ["no_stairs", "Sans escalier", "bool"], ["knows_detour", "Connaît détour", "bool"],
   ["contacts", "Contacts", "list"], ["situation", "Situation", "text"]];
 let ws, base = {}, cur = {}, runInfo = null, sortKey = "id", lots = [];
+let reglagesModifies = false, envoye = false;   // choix pas encore appliqués : un nouveau run ne doit pas les effacer
 const byId = (a, b) => a.localeCompare(b, "fr", { numeric: true });       // A10 < A100
 const $ = id => document.getElementById(id);
 
@@ -119,6 +120,13 @@ function connect() {
 function setStatus(ok, t) { const s = $("status"); s.className = ok ? "ok" : "ko"; s.textContent = t; }
 
 function load(d) {
+  const enAttente = reglagesModifies || Object.keys(cur).some(id => base[id] && Object.keys(diff(id)).length);
+  if (runInfo && enAttente && !envoye) {                // un run démarre pendant que vous modifiez : on garde vos choix
+    runInfo = d;
+    setStatus(true, `nouveau run démarré (${d.n_agents} habitants) — vos modifications ne sont pas encore appliquées : cliquez sur « Appliquer »`);
+    return;
+  }
+  envoye = false; reglagesModifies = false;
   runInfo = d; base = {}; cur = {};
   for (const a of d.agents) {
     const p = {}; for (const [k] of COLS) p[k] = structuredClone(a[k] ?? (k === "engine" ? a.kind : null));
@@ -210,9 +218,9 @@ $("bApply").onclick = () => {
 $("apply").onclick = () => {
   const p = $("panne").value.trim();
   if (p && p !== "none" && !/^\d\d:\d\d$/.test(p)) { alert("Panne du réseau : « none » ou une heure au format 09:40."); return; }
-  ws.send(JSON.stringify(payload())); setStatus(true, "réglages envoyés — la simulation relance un run…"); $("apply").disabled = true;
+  ws.send(JSON.stringify(payload())); envoye = true; setStatus(true, "réglages envoyés — la simulation relance un run…"); $("apply").disabled = true;
 };
-$("reset").onclick = () => { if (confirm("Effacer les réglages enregistrés et revenir aux habitants de la fiche ?")) { ws.send(JSON.stringify({ type: "set_profiles", reset: true })); $("apply").disabled = true; } };
+$("reset").onclick = () => { if (confirm("Effacer les réglages enregistrés et revenir aux habitants de la fiche ?")) { ws.send(JSON.stringify({ type: "set_profiles", reset: true })); envoye = true; $("apply").disabled = true; } };
 $("export").onclick = () => { const a = el("a", { href: URL_.createObjectURL(new Blob([JSON.stringify(payload(), null, 1)], { type: "application/json" })), download: "villageois.json" }); a.click(); };
 const URL_ = window.URL;
 $("importBtn").onclick = () => $("import").click();
@@ -227,6 +235,7 @@ $("import").onchange = async e => {
   e.target.value = "";
 };
 $("filter").oninput = render;
+for (const id of ["crue", "scenario", "mode", "panne", "vitesse"]) $(id).addEventListener("change", () => { reglagesModifies = true; });
 $("vitesse").onchange = () => { if (ws?.readyState === 1) ws.send(JSON.stringify({ type: "set_speed", scale: +$("vitesse").value })); };
 bulkEditor(); renderLots();
 connect();
