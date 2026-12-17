@@ -38,7 +38,9 @@ var follow_dist := 30.0              # distance de la caméra en vue suivie (F) 
 var fpv := false                    # vue à la première personne de l'habitant sélectionné (touche V)
 var fpv_look := Vector2.ZERO        # regard libre en vue subjective (clic droit + glisser) : écart de lacet, tangage
 var fpv_hidden := ""                # habitant dont on masque le corps (la caméra est dans sa tête)
-var fpv_was := false                # on sort de la vue subjective : la caméra se replace d'un coup (sans traverser les murs)
+var fpv_was := false                # on sort de la vue subjective : la vue suivie reprend autour de l'habitant
+var cam_mode := false               # mode de la caméra à l'image précédente (vue subjective ou non)
+var cam_trans := 9.0                # secondes depuis le dernier changement de mode : transition douce au début
 var fpv_panel: PanelContainer
 var fpv_lbl := RichTextLabel.new()
 var suivi := ""                     # --suivre=A04 : on suit un seul habitant, et on n'affiche que ce qu'il voit et sait
@@ -1062,12 +1064,11 @@ func _camera(delta: float) -> void:
 		var a: float = v.rotation.y + fpv_look.x
 		var dir := Vector3(sin(a) * cos(fpv_look.y), sin(fpv_look.y), cos(a) * cos(fpv_look.y))
 		var eye: Vector3 = v.position + Vector3(0, 1.62, 0) + Vector3(sin(v.rotation.y), 0, cos(v.rotation.y)) * 0.2
-		cam.fov = lerp(cam.fov, 72.0, min(1.0, delta * 6.0))
-		cam.position = cam.position.lerp(eye, min(1.0, delta * 12.0))
-		cam.look_at(cam.position + dir, Vector3.UP)
+		cam.fov = lerp(cam.fov, 72.0, min(1.0, delta * 1.8))
+		_cam_vers(eye, eye + dir, delta, 10.0)
 		fpv_was = true
 		return
-	cam.fov = lerp(cam.fov, 38.0, min(1.0, delta * 6.0))
+	cam.fov = lerp(cam.fov, 38.0, min(1.0, delta * 1.8))
 	var mv := Vector3.ZERO
 	var f := Vector3(-sin(yaw), 0, -cos(yaw))
 	var r := Vector3(cos(yaw), 0, -sin(yaw))
@@ -1084,23 +1085,32 @@ func _camera(delta: float) -> void:
 	if cine:
 		yaw += delta * 0.08
 	if follow and sel != "" and agents.has(sel):
-		focus = focus.lerp(agents[sel].position, min(1.0, delta * 3.0))
-		dist = lerp(dist, follow_dist, min(1.0, delta))
+		focus = focus.lerp(agents[sel].position, min(1.0, delta * 2.0))
+		dist = lerp(dist, follow_dist, min(1.0, delta * 0.8))
 	if fpv_was and follow and sel != "" and agents.has(sel):
 		focus = agents[sel].position
 		dist = follow_dist
+	fpv_was = false
 	var off := Vector3(sin(yaw) * cos(pitch), sin(pitch), cos(yaw) * cos(pitch)) * dist
-	if fpv_was or cam.position == Vector3.ZERO:
+	if cam.position == Vector3.ZERO:
 		cam.position = focus + off
-		fpv_was = false
-	else:
-		cam.position = cam.position.lerp(focus + off, min(1.0, delta * 6.0))
-	cam.look_at(focus + Vector3(0, 1, 0), Vector3.UP)
+	_cam_vers(focus + off, focus + Vector3(0, 1, 0), delta, 3.0)
 	var d := cam.position.distance_to(focus)
 	cam_attr.dof_blur_far_distance = d * 1.15
 	cam_attr.dof_blur_far_transition = d * 0.8
 	cam_attr.dof_blur_near_distance = d * 0.55
 	cam_attr.dof_blur_near_transition = d * 0.35
+
+## Amène la caméra vers une position et un point visé, en douceur : amortie, et encore plus lente juste après un changement
+## de mode (entrée ou sortie de la vue par les yeux), pour un mouvement continu plutôt qu'une coupure.
+func _cam_vers(pos: Vector3, vise: Vector3, delta: float, vitesse: float) -> void:
+	if fpv != cam_mode:
+		cam_mode = fpv
+		cam_trans = 0.0
+	cam_trans += delta
+	var k: float = lerp(1.4, vitesse, smoothstep(0.0, 2.0, cam_trans))
+	var cible := Transform3D(Basis(), pos).looking_at(vise, Vector3.UP)
+	cam.global_transform = cam.global_transform.interpolate_with(cible, 1.0 - exp(-k * delta))
 
 # ---------- panneaux ----------
 ## Formate une part (0 à 1) en pourcentage, tiret si elle manque.
