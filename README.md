@@ -1,7 +1,7 @@
 # ALERTE 3D : décision collective pendant une crue
 
-> **Vidéo du scénario (3 à 5 min) : https://youtu.be/rM_6EdoCIqQ**
-> _Filmée pendant un run réel (run 390189e2 : 100 habitants dont 20 agents LLM, mode asynchrone, qwen2.5:7b / 0.5b), en direct dans Godot ; ce n'est pas un rejeu._
+> **Vidéo du scénario (4 min 47) : https://youtu.be/2LmI-teAjS8**
+> _Filmée pendant un run réel, pas un rejeu (run a290f4e7, enregistré dans [data/runs/](data/runs/) et rejouable sans LLM) : 100 habitants dont 20 agents LLM (qwen2.5:7b / 0.5b, en local), mode asynchrone ; passages accélérés indiqués à l'écran (×4, ×40)._
 
 **Auteurs : Manal LAKHMAMRA et Fatima Ezzahra AIT BOUCHOAR**
 
