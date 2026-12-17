@@ -63,7 +63,7 @@ C'est le seul endroit où les habitants pensent et agissent. Le code tourne dans
 
 | fichier                      | rôle                                                                                                                                                                                                                     | sans lui                                  |
 | ---------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ----------------------------------------- |
-| **main.py**                  | Lit Kafka et renvoie chaque événement à Godot par WebSocket (`ws://127.0.0.1:8765`) ; transmet les commandes de Godot à la simulation ; rejette dans `alerte.dlq` ce qui ne respecte pas le contrat ; recalcule les indicateurs en direct. | Godot ne reçoit rien et ne commande rien Donne aussi leur voix au narrateur et à la mairie (Piper, voix « siwis » et « tom », téléchargées à la construction de l'image). |
+| **main.py**                  | Lit Kafka et renvoie chaque événement à Godot par WebSocket (`ws://127.0.0.1:8765`) ; transmet les commandes de Godot à la simulation ; rejette dans `alerte.dlq` ce qui ne respecte pas le contrat ; recalcule les indicateurs en direct ; donne leur voix au narrateur et à la mairie (Piper, voix « siwis », téléchargée à la construction de l'image). | Godot ne reçoit rien et ne commande rien |
 | **Dockerfile**, **requirements.txt** | Conteneur de la passerelle.                                                                                                                                                                                       | le conteneur ne se construit pas          |
 
 ## 3. `godot/` : la scène 3D
@@ -137,7 +137,7 @@ Lancement : `python -m pytest` à la racine du projet (aussi à chaque push, par
 | **test_unitaires.py**        | Les briques une par une : crue, rues, indicateurs, profils, RAG, garde-fous du LLM, réflexes face à l'eau, contrat d'événements.                                   |
 | **test_reproductibilite.py** | Même graine → **exactement** les mêmes événements, comparés aux empreintes. Si on change le comportement sans le vouloir, ce test casse.                          |
 | **empreintes.json**          | Les empreintes de référence de ce test (à régénérer avec `MAJ_EMPREINTES=1` après un changement **voulu**).                                                         |
-| **test_narrateur.py**        | Le narrateur : phrase sans LLM fidèle aux faits, rythme (au plus une fois toutes les 5 min), et refus d'une phrase du LLM qui invente un chiffre. |
+| **test_narrateur.py**        | Le narrateur : phrase sans LLM fidèle aux faits, rythme (au plus une fois toutes les 2 min simulées et 20 s réelles), et refus d'une phrase du LLM qui invente un chiffre. |
 | **test_chaine_llm.py**       | Le chemin LLM complet avec le faux LLM : le graphe, le secours par les règles, le run jusqu'au bout.                                                               |
 | **test_spark.py**            | Les jobs Spark retrouvent le même bilan que la simulation. (Échoue sous Windows sans `winutils` Hadoop : problème d'installation, pas du code ; passe en CI.)    |
 | **conftest.py**              | Permet aux tests d'importer les fichiers de `sim/`.                                                                                                               |

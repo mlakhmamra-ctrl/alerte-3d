@@ -2,8 +2,8 @@
 - valide chaque événement contre le contrat alerte.event/1 (F4) ; un événement non conforme part dans alerte.dlq sans rien arrêter ;
 - calcule les indicateurs en flux (indicators.py, le même code que la simulation) et les publie dans alerte.indicators (B2) ;
 - chaque indicateur garde l'événement brut qui l'a produit (F6) et le décalage événement -> indicateur (C7) ;
-- donne une voix au narrateur et à la mairie : chaque « narration » (voix siwis) et chaque bulletin officiel (voix tom) est lu
-  par Piper (voix françaises locales, sans Internet ni LLM) et envoyé aux Godot connectés en WAV (messages « narration.audio »
+- donne une voix au narrateur et à la mairie : chaque « narration » et chaque bulletin officiel est lu
+  par Piper (voix française « siwis », locale, sans Internet ni LLM ; une seule voix) et envoyé aux Godot connectés en WAV (messages « narration.audio »
   et « alerte.audio », WebSocket seulement : rien de plus dans Kafka ni le JSONL)."""
 import asyncio, base64, io, json, os, re, time, wave
 import websockets
@@ -26,7 +26,7 @@ DATA = {                                         # champs obligatoires de data, 
     "run.end": ("indicators",), "narration": ("text", "source"), "run.paused": (), "run.resumed": (), "command.ack": ("cmd",),
 }
 VOIX = {"narration": os.getenv("TTS_VOIX", "/app/voix/fr_FR-siwis-medium.onnx"),          # vide : pas de voix (Godot prend alors
-        "official.bulletin": os.getenv("TTS_VOIX_MAIRIE", "/app/voix/fr_FR-tom-medium.onnx")}  # celle de l'ordinateur pour le narrateur)
+        "official.bulletin": os.getenv("TTS_VOIX_MAIRIE", "/app/voix/fr_FR-siwis-medium.onnx")}  # celle de l'ordinateur pour le narrateur)
 SORTIE = {"narration": "narration.audio", "official.bulletin": "alerte.audio"}
 clients, buf, prod, voix, taches = set(), [], None, {}, set()
 ind = Indicators()

@@ -32,16 +32,18 @@ def narrateur(llm=None):
 
 
 def test_sans_llm_phrase_modele_avec_les_faits():
-    """Sans LLM : la phrase du modèle reprend les faits et les chiffres réels."""
+    """Sans LLM : la phrase du modèle reprend les faits ; rythme des narrations."""
     n = narrateur()
     assert n.pret(550)                                   # la rumeur est un fait marquant
     d = asyncio.run(n.raconter(550))
     assert d["source"] == "modele" and "rumeur" in d["text"]          # le fait le plus important d'abord, en une phrase
     assert "2 habitants sont partis" in d["faits"][-1]                 # le bilan reste dans les faits enregistrés
     n.feed(ev("bridge.closed"))
-    assert not n.pret(552) and n.pret(555)                             # un moment fort attend : au plus une narration toutes les 5 minutes
-    asyncio.run(n.raconter(555))
-    assert not n.pret(564) and n.pret(565)                             # rien de nouveau : on reparle 10 minutes plus tard
+    assert not n.pret(551) and n.pret(552)                             # un moment fort attend : au plus une narration toutes les 2 minutes
+    n.derniere_reel = 100.0
+    assert not n.pret(552, reel=110.0) and n.pret(552, reel=121.0)  # et au moins 20 s réelles entre deux phrases
+    asyncio.run(n.raconter(552))
+    assert not n.pret(561) and n.pret(562)                             # rien de nouveau : on reparle 10 minutes plus tard
 
 
 def test_llm_fidele_accepte():

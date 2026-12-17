@@ -50,7 +50,7 @@ FAMILY_WAIT = float(env("FAMILY_WAIT", 5))                   # min : un habitant
 DELAY = {"face_a_face": (.1, .5), "telephone": (.3, 1.5), "groupe": (.5, 3.0)}   # min avant d'être lu, par canal
 NARRATEUR = env("NARRATEUR", "1") == "1"                    # narrateur IA (sim/narrateur.py) : seulement en direct (Kafka), jamais dans les tests ni les lots
 NARRATEUR_TOUS = float(env("NARRATEUR_TOUS", 10))            # min simulées sans moment fort avant que le narrateur reparle
-NARRATEUR_ECART = float(env("NARRATEUR_ECART", 5))           # min simulées au moins entre deux narrations
+NARRATEUR_ECART = float(env("NARRATEUR_ECART", 2))           # min simulées au moins entre deux narrations (et 20 s réelles)
 SCENE = env("SCENE", "")                                     # enregistrement de scène : habitants suivis en détail (A04,A06 ; all = tous), voir docs/scene.md
 VILLAGEOIS = env("VILLAGEOIS_FILE", os.path.join(os.path.dirname(RUNS.rstrip("/")) or ".", "villageois.json"))   # réglages de l'interface de gestion
 

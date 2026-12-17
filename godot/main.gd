@@ -52,6 +52,8 @@ var narr_son := AudioStreamPlayer.new()   # sa voix : WAV Piper reçu de la pass
 var narr_fin := 0                   # heure (ms) où le sous-titre disparaît
 var narr_attente := 0               # heure (ms) au-delà de laquelle, sans WAV reçu, on lit avec la voix de l'ordinateur
 var narr_texte := ""                # narration en attente de sa voix
+var narr_seq := -1                  # son numéro d'événement (la voix arrive avec le même seq)
+var narr_file := []                 # [texte, voix] prêts : passent l'un après l'autre, jamais en même temps que la mairie
 var narr_voix := true               # touche O : couper / remettre la voix du narrateur
 var narr_id := ""                   # voix française de l'ordinateur, en secours ("" : aucune)
 var mairie_son := AudioStreamPlayer.new()  # alerte : sirène, puis le bulletin lu par la voix de la mairie (message « alerte.audio »)
@@ -638,7 +640,7 @@ func _handle(txt: String) -> void:
 			if d.get("general", false):                  # vue générale expliquée : montre l'habitant dont on parle
 				why_sel = str(ev.get("agent", "")) if d["texte"] != "" else ""
 				sel = why_sel
-		"narration": _narrer(d)
+		"narration": _narrer(d, int(ev.get("seq", -1)))
 		"narration.audio": _narrer_voix(ev)
 		"alerte.audio": _alerte_voix(ev)
 		"film.fin": get_tree().quit()                 # fermeture normale : Godot termine le fichier vidéo
@@ -650,24 +652,34 @@ func _handle(txt: String) -> void:
 			elif d.get("cmd") == "resume":
 				paused = false
 
-## Narration (sim/narrateur.py) : sous-titre façon film ; la voix (Piper) arrive juste après de la passerelle.
-func _narrer(d: Dictionary) -> void:
-	narr_lbl.text = str(d["text"])
-	narr_lbl.size.y = 0
-	narr_fin = Time.get_ticks_msec() + int(max(6.0, narr_lbl.text.split(" ").size() * 0.42) * 1000.0)
-	narr_texte = narr_lbl.text
+## Narration (sim/narrateur.py) : on attend sa voix (Piper, envoyée juste après par la passerelle) pour l'afficher et la dire ensemble.
+func _narrer(d: Dictionary, seq: int) -> void:
+	narr_texte = str(d["text"])
+	narr_seq = seq
 	narr_attente = Time.get_ticks_msec() + 4000       # pas de voix Piper d'ici là : voix de l'ordinateur
 
-## Voix du narrateur : WAV reçu de la passerelle, joué par Godot (donc aussi présent dans un enregistrement vidéo).
+## Voix du narrateur : WAV reçu de la passerelle, mis en file avec son texte, joué par Godot (donc présent dans un enregistrement vidéo).
 func _narrer_voix(ev: Dictionary) -> void:
-	narr_texte = ""
-	var son := AudioStreamWAV.load_from_buffer(Marshalls.base64_to_raw(str(ev.get("wav", ""))))
-	if son == null:
+	if int(ev.get("seq", -2)) != narr_seq or narr_texte == "":
 		return
-	narr_fin = max(narr_fin, Time.get_ticks_msec() + int((son.get_length() + 1.5) * 1000.0))
-	if narr_voix:
-		narr_son.stream = son
-		narr_son.play()
+	var son := AudioStreamWAV.load_from_buffer(Marshalls.base64_to_raw(str(ev.get("wav", ""))))
+	narr_file.append([narr_texte, son])
+	narr_texte = ""
+
+## Montre et dit la narration suivante, quand ni le narrateur ni la mairie ne parlent.
+func _narrer_suivant() -> void:
+	if narr_file.is_empty() or narr_son.playing or mairie_son.playing:
+		return
+	var n: Array = narr_file.pop_front()
+	narr_lbl.text = n[0]
+	narr_lbl.size.y = 0
+	var duree: float = max(5.0, n[0].split(" ").size() * 0.42)
+	if n[1] != null:
+		duree = n[1].get_length() + 1.2
+		if narr_voix:
+			narr_son.stream = n[1]
+			narr_son.play()
+	narr_fin = Time.get_ticks_msec() + int(duree * 1000.0)
 
 ## Bulletin de la mairie : la sirène d'abord, puis le message lu par la voix de la mairie.
 func _alerte_voix(ev: Dictionary) -> void:
@@ -732,9 +744,13 @@ func _pluie() -> AudioStreamWAV:
 ## Voix de secours (aucune voix Piper reçue à temps) : la synthèse vocale française de l'ordinateur.
 func _narrer_secours() -> void:
 	if narr_texte != "" and Time.get_ticks_msec() > narr_attente:
+		narr_lbl.text = narr_texte
+		narr_lbl.size.y = 0
+		narr_fin = Time.get_ticks_msec() + int(max(5.0, narr_texte.split(" ").size() * 0.42) * 1000.0)
 		if narr_voix and narr_id != "":
 			DisplayServer.tts_speak(narr_texte, narr_id, 60, 1.0, 1.05)
 		narr_texte = ""
+	_narrer_suivant()
 
 ## Début d'un run (run.start) : remet tout à zéro, construit le quartier, crée les habitants et leurs fiches.
 func _start(d: Dictionary) -> void:

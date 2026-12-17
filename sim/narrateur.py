@@ -2,7 +2,8 @@
 
 Il ne regarde que les événements que la simulation publie (mêmes données que Godot et les indicateurs). Il parle peu :
 après un moment fort (bulletin, rumeur, pont fermé, réseau coupé, refuge plein, premier habitant en danger, victime…),
-au plus une fois toutes les NARRATEUR_ECART minutes simulées, et sinon toutes les NARRATEUR_TOUS minutes. À chaque fois,
+au plus une fois toutes les NARRATEUR_ECART minutes simulées (et 20 secondes réelles, pour qu'il ne parle pas sans arrêt
+en accéléré), et sinon toutes les NARRATEUR_TOUS minutes. À chaque fois,
 une seule phrase courte, sur le fait le plus important, dans un événement « narration » :
   - un LLM (Ollama, modèle grand par défaut) redit en une phrase vivante le fait le plus important, et lui seul
     (avec plusieurs faits à la fois, le modèle 7b mélangeait les chiffres) ; les autres faits restent dans l'événement ;
@@ -13,7 +14,7 @@ une seule phrase courte, sur le fait le plus important, dans un événement « n
 La narration est un événement du run : elle est écrite dans le JSONL et donc rejouée telle quelle, sans LLM (E3).
 La passerelle la change en voix (Piper, voix française locale) et Godot l'affiche en sous-titre en la faisant entendre.
 Le narrateur a son propre client LLM et ses propres compteurs : il ne fausse pas les mesures des habitants (E4)."""
-import asyncio, re
+import asyncio, re, time
 
 SYSTEME = ("Tu es la voix off d'une simulation de crue dans un quartier fictif, Rive-Claire. Tu commentes en direct pour des spectateurs. "
            "On te donne UN fait. Redis-le en UNE seule phrase de 25 mots au plus, en français, au présent, vivante mais sobre. "
@@ -39,10 +40,10 @@ def nombres(txt):
 
 class Narrateur:
     """Suit les événements du run et produit, de temps en temps, une phrase fidèle sur ce qui vient de se passer."""
-    def __init__(s, llm=None, tier="big", tous=10.0, ecart=5.0):
+    def __init__(s, llm=None, tier="big", tous=10.0, ecart=2.0, ecart_reel=20.0):
         """llm : client LLM propre au narrateur (None : modèle de phrase seulement) ; tous : minutes simulées entre deux
-        narrations quand rien de marquant n'arrive ; ecart : minutes au moins entre deux narrations."""
-        s.llm, s.tier, s.tous, s.ecart = llm, tier, tous, ecart
+        narrations quand rien de marquant n'arrive ; ecart : minutes simulées au moins entre deux narrations ; ecart_reel : secondes réelles."""
+        s.llm, s.tier, s.tous, s.ecart, s.ecart_reel = llm, tier, tous, ecart, ecart_reel; s.derniere_reel = None
         s.noms, s.refuges, s.caps = {}, {}, {}
         s.partis, s.arrives, s.danger, s.victimes = set(), set(), set(), set()
         s.charge = {}; s.pleins = set(); s.relais = 0; s.corrige = False; s.premier_danger = False
@@ -99,9 +100,11 @@ class Narrateur:
         return (f"{len(s.partis)} habitants sont partis, {len(s.arrives)} sont au refuge"
                 + (f", {len(s.danger)} en danger" if s.danger else "") + (f", {len(s.victimes)} victimes" if s.victimes else "") + ".")
 
-    def pret(s, now):
-        """Vrai s'il est temps de parler : un moment fort attend et l'écart minimal est passé, ou rien depuis NARRATEUR_TOUS minutes."""
+    def pret(s, now, reel=None):
+        """Vrai s'il est temps de parler : un moment fort attend et l'écart minimal est passé, ou rien depuis NARRATEUR_TOUS minutes.
+        reel : heure réelle (secondes), pour garder au moins ecart_reel secondes entre deux phrases."""
         if s.occupe or s.prochaine is None: return False
+        if reel is not None and s.derniere_reel is not None and reel < s.derniere_reel + s.ecart_reel: return False
         if s.derniere is not None and now < s.derniere + s.ecart: return False
         return (bool(s.faits) and s.faits[0][0] >= 5) or now >= s.prochaine
 
@@ -144,8 +147,8 @@ class Narrateur:
         while not w.stop.is_set():
             await asyncio.sleep(.5)
             now = w.clock.now()
-            if w.clock.paused or not s.pret(now): continue
-            await w.emit("narration", None, **await s.raconter(now))
+            if w.clock.paused or not s.pret(now, time.monotonic()): continue
+            await w.emit("narration", None, **await s.raconter(now)); s.derniere_reel = time.monotonic()
 
     def snap(s):
         """Compteurs du narrateur pour run.end : appels LLM, replis sur le modèle de phrase, incidents."""
