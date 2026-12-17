@@ -55,7 +55,6 @@ var narr_texte := ""                # narration en attente de sa voix
 var narr_seq := -1                  # son numéro d'événement (la voix arrive avec le même seq)
 var narr_file := []                 # [texte, voix] prêts : passent l'un après l'autre, jamais en même temps que la mairie
 var narr_voix := true               # touche O : couper / remettre la voix du narrateur
-var narr_id := ""                   # voix française de l'ordinateur, en secours ("" : aucune)
 var mairie_son := AudioStreamPlayer.new()  # alerte : sirène, puis le bulletin lu par la voix de la mairie (message « alerte.audio »)
 var mairie_voix: AudioStreamWAV           # bulletin en attente : il passe quand la sirène se tait
 var sirene: AudioStreamWAV
@@ -403,9 +402,6 @@ func _ui() -> void:
 	pluie_son.stream = _pluie()
 	pluie_son.volume_db = -40.0
 	add_child(pluie_son)
-	var voix := DisplayServer.tts_get_voices_for_language("fr")
-	if not voix.is_empty():
-		narr_id = voix[0]
 	waiting.text = "En attente de la simulation…\nLancez « docker compose up » puis patientez (téléchargement des modèles au premier lancement)."
 	waiting.add_theme_font_size_override("font_size", 20)
 	waiting.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -656,7 +652,7 @@ func _handle(txt: String) -> void:
 func _narrer(d: Dictionary, seq: int) -> void:
 	narr_texte = str(d["text"])
 	narr_seq = seq
-	narr_attente = Time.get_ticks_msec() + 4000       # pas de voix Piper d'ici là : voix de l'ordinateur
+	narr_attente = Time.get_ticks_msec() + 4000       # pas de voix Piper d'ici là : sous-titre seul
 
 ## Voix du narrateur : WAV reçu de la passerelle, mis en file avec son texte, joué par Godot (donc présent dans un enregistrement vidéo).
 func _narrer_voix(ev: Dictionary) -> void:
@@ -741,14 +737,11 @@ func _pluie() -> AudioStreamWAV:
 	w.loop_end = n
 	return w
 
-## Voix de secours (aucune voix Piper reçue à temps) : la synthèse vocale française de l'ordinateur.
+## Narration restée sans voix (passerelle sans Piper, ou ancienne narration reçue à la connexion) : le sous-titre seul,
+## jamais une autre voix (une seule voix dans tout le film : celle du narrateur).
 func _narrer_secours() -> void:
 	if narr_texte != "" and Time.get_ticks_msec() > narr_attente:
-		narr_lbl.text = narr_texte
-		narr_lbl.size.y = 0
-		narr_fin = Time.get_ticks_msec() + int(max(5.0, narr_texte.split(" ").size() * 0.42) * 1000.0)
-		if narr_voix and narr_id != "":
-			DisplayServer.tts_speak(narr_texte, narr_id, 60, 1.0, 1.05)
+		narr_file.append([narr_texte, null])
 		narr_texte = ""
 	_narrer_suivant()
 
@@ -1012,7 +1005,6 @@ func _unhandled_input(e: InputEvent) -> void:
 			KEY_O:                                    # voix du narrateur : couper / remettre (le sous-titre reste)
 				narr_voix = not narr_voix
 				if not narr_voix:
-					DisplayServer.tts_stop()
 					narr_son.stop()
 				_banner("[color=#ffd27f]Voix du narrateur : %s[/color]" % ("activée" if narr_voix else "coupée"))
 			KEY_P:                                    # flou miniature (tilt-shift) : activer / couper

@@ -25,8 +25,8 @@ DATA = {                                         # champs obligatoires de data, 
     "message.lost": ("to", "reason"), "network.down": ("at",), "run.speed": ("scale",),
     "run.end": ("indicators",), "narration": ("text", "source"), "run.paused": (), "run.resumed": (), "command.ack": ("cmd",),
 }
-VOIX = {"narration": os.getenv("TTS_VOIX", "/app/voix/fr_FR-siwis-medium.onnx"),          # vide : pas de voix (Godot prend alors
-        "official.bulletin": os.getenv("TTS_VOIX_MAIRIE", "/app/voix/fr_FR-siwis-medium.onnx")}  # celle de l'ordinateur pour le narrateur)
+VOIX = {"narration": os.getenv("TTS_VOIX", "/app/voix/fr_FR-siwis-medium.onnx"),          # vide : pas de voix (Godot montre
+        "official.bulletin": os.getenv("TTS_VOIX_MAIRIE", "/app/voix/fr_FR-siwis-medium.onnx")}  # alors le sous-titre seul)
 SORTIE = {"narration": "narration.audio", "official.bulletin": "alerte.audio"}
 clients, buf, prod, voix, taches = set(), [], None, {}, set()
 ind = Indicators()
