@@ -1,7 +1,7 @@
 # ALERTE 3D : décision collective pendant une crue
 
-> **Vidéo du scénario (3 à 5 min) : _lien à ajouter_**
-> _Préciser ici si elle est filmée pendant un run réel ou pendant le rejeu d'un run enregistré._
+> **Vidéo du scénario (3 à 5 min) : https://youtu.be/rM_6EdoCIqQ**
+> _Filmée pendant un run réel (run 390189e2 : 100 habitants dont 20 agents LLM, mode asynchrone, qwen2.5:7b / 0.5b), en direct dans Godot ; ce n'est pas un rejeu._
 
 Projet « Mondes Vivants » (5A IABD, thématique ESSAIM). Pendant une crue, les habitants d'un quartier fictif, Rive-Claire, reçoivent des alertes de la mairie, des rumeurs et des messages de leurs voisins. Sans chef, chacun doit décider **quand partir, par où, et vers quel refuge**. Une partie d'entre eux raisonne avec un **LLM**, les autres suivent des **règles explicites**. Chaque décision suit un graphe **LangGraph**, la mémoire et le RAG des habitants sont dans **PostgreSQL**, tout passe par **Kafka**, et la scène 3D est dans **Godot**.
 
