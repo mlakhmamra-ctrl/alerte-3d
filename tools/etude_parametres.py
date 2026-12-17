@@ -31,6 +31,7 @@ LLM_SEEDS = 3                                                     # environ 8 mi
 OUT = "data/etude"
 
 def run():
+    """Lance chaque lot de la grille (5 graines par configuration à règles, 3 pour les LLM) dans le conteneur sim, sans Kafka ni Godot ; un lot déjà fait est sauté."""
     for name, over in GRID.items():
         if glob.glob(f"{OUT}/{name}/*.jsonl"): print("déjà fait :", name); continue
         cfg = {**REF, **over}; llm = name.startswith("llm__")
@@ -40,6 +41,7 @@ def run():
         subprocess.run(["docker", "compose", "run", "--rm", "--no-deps", *env, "sim"], check=True, env={**os.environ, "MSYS_NO_PATHCONV": "1"})
 
 def load(name):
+    """Lit les runs d'un lot : configuration, bilan final et liste des victimes de chaque run."""
     out = []
     for f in sorted(glob.glob(f"{OUT}/{name}/*.jsonl")):
         start = end = None; victims = set()
@@ -52,13 +54,17 @@ def load(name):
     return out
 
 def ms(v, fmt="{:.1f}"):
+    """Formate « moyenne ± écart-type » d'une liste de valeurs (les valeurs manquantes sont ignorées)."""
     v = [x for x in v if x is not None]
     if not v: return "—"
     return (fmt + " ± " + fmt).format(statistics.mean(v), statistics.stdev(v)) if len(v) > 1 else fmt.format(v[0])
 
-def pct(a, b): return f"{100 * a / b:.0f} %" if b else "—"
+def pct(a, b):
+    """Formate une part en pourcentage (tiret si le total est nul)."""
+    return f"{100 * a / b:.0f} %" if b else "—"
 
 def run_row(name, runs):
+    """Une ligne du tableau de résultats pour un lot : refuge, étage, victimes, maisons sinistrées, départ, contexte commun, pont, temps dans l'eau."""
     n = [len(s["agents"]) for s, _, _ in runs]; i = [e["indicators"] for _, e, _ in runs]
     return (f"| {name} | {len(runs)} | {ms([x['safe'] / k * 100 for x, k in zip(i, n)], '{:.0f}')} | {ms([x['sheltered'] / k * 100 for x, k in zip(i, n)], '{:.0f}')} "
             f"| {ms([x.get('victims', 0) for x in i])} | {ms([x.get('damage', {}).get('sinistree', 0) for x in i])} | {ms([x['depart_delay_avg'] for x in i])} "
@@ -79,6 +85,7 @@ def behaviours(names):
     return rows
 
 def group(rows, label, key):
+    """Tableau des comportements selon un trait de profil (part partie, départ, refuge, étage, victimes, temps dans l'eau)."""
     print(f"\n**{label}**\n\n| valeur | habitants-runs | part partie | départ moyen (min) | au refuge | à l'étage | victimes | min dans l'eau |\n|---|---|---|---|---|---|---|---|")
     for v in sorted({key(r) for r in rows}, key=str):
         g = [r for r in rows if key(r) == v]; d = [r["delay"] for r in g if r["delay"] is not None]
@@ -86,6 +93,7 @@ def group(rows, label, key):
               f"| {pct(sum(r['out'] == 'sheltered' for r in g), len(g))} | {sum(r['out'] == 'victime' for r in g)} | {statistics.mean(r['wet'] for r in g):.1f} |" if d else f"| {v} | {len(g)} | 0 % | — | — | — | — | — |")
 
 def rapport():
+    """Écrit les tableaux Markdown de l'étude : crue × heure de l'alerte, un paramètre à la fois, comportements par profil, puis règles / LLM."""
     print("## 1. Crue x heure de l'alerte d'évacuation\n\nRéférence : pont fermé à 09:20, rumeur à 09:20, réseau OK, 100 habitants, 100 % règles, 5 graines (moyenne ± écart-type).\n")
     print(HEAD)
     for name in GRID:
@@ -109,6 +117,7 @@ def rapport():
     compare()
 
 def compare():
+    """Tableau règles / LLM, avec le détail des 4 habitants LLM (départ, arrivée, croyance sur le pont, relais de la rumeur) et le coût des runs LLM."""
     names = [n for n in GRID if n.startswith(("regles__", "llm__"))]
     print("\n## 4. Règles / LLM\n\nCrue lente, alerte 09:10. Dans les runs « llm », A04 et A05 pensent avec le grand modèle, A06 et A11 avec le compact ; "
           "les 96 autres habitants suivent leurs règles.\n")
@@ -165,7 +174,9 @@ def presque():
                 elif t == "agent.distress": exp.add(ev["agent"])
             if s and e: runs[name][s["seed"]] = {"i": e["indicators"], "vic": vic, "exp": exp,
                                                  "fin": {a["id"]: "victime" if a["id"] in vic else a["state"] for a in e["agents"]}}
-    def mm(v): return f"{statistics.mean(v):.1f} ± {statistics.stdev(v):.1f} ({min(v)} à {max(v)})"
+    def mm(v):
+        """Formate « moyenne ± écart-type (min à max) »."""
+        return f"{statistics.mean(v):.1f} ± {statistics.stdev(v):.1f} ({min(v)} à {max(v)})"
     print("| mesure | " + " | ".join(PRESQUE) + " |\n|---|---|---|")
     for lab, f in (("au refuge", lambda r: r["i"]["safe"]), ("à l'abri ailleurs", lambda r: r["i"]["sheltered"]), ("victimes", lambda r: len(r["vic"])),
                    ("exposés à l'eau", lambda r: len(r["exp"])), ("départ moyen (min après 09:00)", lambda r: r["i"]["depart_delay_avg"])):

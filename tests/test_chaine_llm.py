@@ -16,6 +16,7 @@ from test_reproductibilite import BASE
 
 
 def port_libre():
+    """Trouve un port réseau libre pour le faux LLM."""
     with socket.socket() as s:
         s.bind(("127.0.0.1", 0))
         return s.getsockname()[1]
@@ -23,6 +24,7 @@ def port_libre():
 
 @pytest.fixture
 def faux_ollama():
+    """Démarre le faux Ollama (avec 20 % de mauvaises réponses) le temps du test, puis l'arrête."""
     port = port_libre()
     env = {**os.environ, "PORT": str(port), "FAKE_LATENCY": "0.02", "FAKE_BAD_RATE": "0.2"}
     p = subprocess.Popen([sys.executable, os.path.join(RACINE, "tools", "fake_ollama.py")], env=env,
@@ -38,6 +40,7 @@ def faux_ollama():
 
 
 def test_agents_llm_avec_faux_ollama(faux_ollama, tmp_path):
+    """Le chemin LLM complet : les agents LLM passent par tout le graphe, le RAG retrouve des documents, aucun habitant ne plante, et une réponse invalide est rattrapée par les règles."""
     env = {**os.environ, **BASE, "OLLAMA_URL": faux_ollama, "LLM_AGENTS": "A04,A05,A06,A11", "N_AGENTS": "30", "SEED": "3",
            "UPDATE_AT": "09:05", "T_END": "09:30", "RUNS_DIR": str(tmp_path), "PYTHONIOENCODING": "utf-8", "LLM_BACKENDS": "local"}
     r = subprocess.run([sys.executable, "main.py"], cwd=SIM, env=env, capture_output=True, text=True, encoding="utf-8", timeout=600)

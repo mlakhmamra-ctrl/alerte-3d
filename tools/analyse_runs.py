@@ -7,6 +7,7 @@ import glob, json, os, statistics, sys
 KEYS = ["safe", "depart_delay_avg", "common_context_avg", "convergence_refuge", "exact_bridge", "rumor_relays_before_correction", "wet_avg_min"]
 
 def load(path):
+    """Lit tous les runs JSONL d'un dossier et garde, pour chacun, sa configuration (run.start) et ses indicateurs finaux (run.end)."""
     rows = []
     for f in sorted(glob.glob(os.path.join(path, "*.jsonl"))):
         start = end = None
@@ -22,6 +23,7 @@ def load(path):
     return rows
 
 def main():
+    """Affiche le tableau comparatif (une ligne par run, puis moyenne ± écart-type par configuration) ; --csv l'écrit aussi dans un fichier."""
     rows = load(sys.argv[1] if len(sys.argv) > 1 else "data/runs")
     if "--csv" in sys.argv:
         import csv

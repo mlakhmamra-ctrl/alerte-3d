@@ -32,6 +32,7 @@ var bubble := Label3D.new()
 var bubble_t := 0.0
 var show_text := false      # étiquette et bulle : seulement en mode texte (touche I), la vue par défaut est sans texte
 
+## Construit le personnage à partir de sa fiche (run.start) : corps en voxels aux couleurs de peau, cheveux et vêtements, gilet d'état, orbe des agents LLM, bulle de pensée.
 func setup(d: Dictionary, skin: Color, hair: Color, cloth: Color) -> void:
 	info = d
 	aid = d["id"]
@@ -114,6 +115,7 @@ func setup(d: Dictionary, skin: Color, hair: Color, cloth: Color) -> void:
 	splash.material_override = spm
 	add_child(splash)
 
+## Crée un membre (bras ou jambe) accroché à un pivot, pour l'animer en marche.
 func _limb(pos: Vector3, size: Vector3, m: Material) -> Node3D:
 	var pivot := Node3D.new()
 	pivot.position = pos
@@ -127,6 +129,7 @@ func _limb(pos: Vector3, size: Vector3, m: Material) -> Node3D:
 	add_child(pivot)
 	return pivot
 
+## Ajoute un pavé (morceau du personnage) avec sa matière à une position donnée.
 func _cube(size: Vector3, m: Material, pos: Vector3) -> MeshInstance3D:
 	var mi := MeshInstance3D.new()
 	var b := BoxMesh.new()
@@ -137,6 +140,7 @@ func _cube(size: Vector3, m: Material, pos: Vector3) -> MeshInstance3D:
 	add_child(mi)
 	return mi
 
+## Couleur d'identification de l'habitant (marque lumineuse), pour le retrouver à l'écran.
 func set_id_color(c: Color) -> void:
 	id_col = c
 	id_mat.albedo_color = c
@@ -144,6 +148,7 @@ func set_id_color(c: Color) -> void:
 	id_mat.emission = c
 	id_mat.emission_energy_multiplier = 0.35
 
+## Change l'état affiché (couleur du gilet : chez soi, se prépare, en route, bloqué, à l'abri ; allongé s'il est victime).
 func set_state(s: String) -> void:
 	if s == state:
 		return
@@ -154,11 +159,13 @@ func set_state(s: String) -> void:
 	vest_mat.emission = c
 	vest_mat.emission_energy_multiplier = 0.6 if s in ["blocked", "arrived"] else 0.25
 
+## Affiche une bulle de texte au-dessus de l'habitant pendant quelques secondes (pensée d'un agent LLM, message).
 func say(txt: String, secs := 5.0) -> void:
 	bubble.text = txt
 	bubble.visible = show_text
 	bubble_t = secs
 
+## À chaque image : déplace l'habitant vers sa position cible, anime la marche, le pose sur le sol ou dans l'eau (éclaboussures), et met en valeur l'habitant sélectionné.
 func tick(delta: float, ground_y: float, sel: bool) -> void:
 	var to := target - position
 	to.y = 0

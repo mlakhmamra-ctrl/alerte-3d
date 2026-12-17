@@ -16,6 +16,7 @@ MOMENTS = {"agent.depart": "IL PART", "agent.arrive": "IL ARRIVE AU REFUGE", "ag
 VERT, ROUGE, OR, GRIS, BLEU, VIOLET = "3ddc84", "ff6b6b", "ffd23f", "9fb0c0", "53d6ff", "c9a8ff"
 
 def hms(t):
+    """Minutes depuis minuit → « 09:20:30 »."""
     s = round(t * 60); return f"{s // 3600:02d}:{s // 60 % 60:02d}:{s % 60:02d}"
 
 def net(x, n=160):
@@ -23,8 +24,12 @@ def net(x, n=160):
     x = str(x); x = x if len(x) <= n else x[:n - 1] + "…"
     return x.replace("[", "[lb]")
 
-def col(c, x): return f"[color=#{c}]{x}[/color]"
-def titre(x): return f"\n[b]{col(BLEU, x)}[/b]"
+def col(c, x):
+    """Colore un texte pour les panneaux de Godot (BBCode)."""
+    return f"[color=#{c}]{x}[/color]"
+def titre(x):
+    """Titre de rubrique en gras et en bleu dans un panneau."""
+    return f"\n[b]{col(BLEU, x)}[/b]"
 
 def echo(say, msg_id, aid):
     """Si un message reçu reprend mot pour mot un texte que l'habitant a lui-même envoyé (relayé par d'autres), renvoie la
@@ -44,6 +49,7 @@ def sans_effet(action, etat):
     return regle[1] if regle and etat not in regle[0] else None
 
 def pourquoi_pas(d, sc, test):
+    """Rubrique « pourquoi pas une autre action ? » : ce que disent les essais répétés du LLM et les règles pour chaque action écartée."""
     rg, est_llm, etat, choix = sc["regles"], d["decider"] in ("big", "small"), sc["etat"], d["action"]
     L = [titre("POURQUOI PAS UNE AUTRE ACTION ?")]
     if est_llm: L.append(col(GRIS, "On ne peut pas lire le raisonnement d'un LLM : on regarde ce que donnent les essais et les règles."))
@@ -63,6 +69,7 @@ def pourquoi_pas(d, sc, test):
     return L
 
 def bloc_test(d, test):
+    """Rubrique « vérification » : pour chaque variante testée (une chose changée à la fois), combien de fois l'habitant refait le même choix."""
     L = [titre("VÉRIFICATION : ON CHANGE UNE CHOSE À LA FOIS")]
     if not test: return [*L, col(GRIS, "Cette décision n'a pas été testée.")]
     choix = d["action"]
@@ -82,6 +89,7 @@ def bloc_test(d, test):
     return L
 
 def explication(e, num, total, vus, say, test):
+    """Le texte complet affiché à une décision de l'habitant suivi : ce qu'il sait, ce qu'il décide, pourquoi, et les vérifications."""
     d, aid = e["data"], e["agent"]; sc = d["scene"]; rg = sc["regles"]; est_llm = d["decider"] in ("big", "small")
     qui = f"LLM {d.get('model') or ''}".strip() if est_llm else ("règles (le LLM n'a pas donné de réponse valable)" if sc.get("llm") else "règles")
     L = [f"[b]DÉCISION {num}/{total} · {hms(e['t_sim'])}[/b]  {col(GRIS, qui)}"]
@@ -153,6 +161,7 @@ def preparer(evs, aid, tests=None):
     return intercaler(out, aid)
 
 def panneau(e, texte):
+    """Transforme un texte en événement « explication » affiché par Godot à l'heure de la décision."""
     return {"schema": e["schema"], "type": "explication", "run_id": e["run_id"], "seq": -1, "t_sim": e["t_sim"], "t_proc": e["t_proc"],
             "agent": e["agent"], "replay": True, "data": {"texte": texte}}
 
@@ -170,6 +179,7 @@ def projeter(chemin, x, z, mini=0.0):
     return meilleur
 
 def point(chemin, s):
+    """Position à une distance donnée le long d'un chemin (pour interpoler la marche de l'habitant suivi)."""
     for (ax, az), (bx, bz) in zip(chemin, chemin[1:]):
         lg = math.hypot(bx - ax, bz - az)
         if lg > 0 and s <= lg: return ax + (bx - ax) * s / lg, az + (bz - az) * s / lg

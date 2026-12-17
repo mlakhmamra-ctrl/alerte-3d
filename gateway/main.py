@@ -27,17 +27,20 @@ ind = Indicators()
 last_tick = {}
 
 def valid(ev):
+    """Vérifie qu'un événement respecte le contrat alerte.event/1 : schéma connu, champs de l'enveloppe présents, type connu, et champs obligatoires de ce type dans data."""
     if ev.get("schema") not in SCHEMAS or not all(k in ev for k in REQ) or not isinstance(ev["data"], dict): return False
     if ev["type"] not in DATA: return False
     return all(k in ev["data"] for k in DATA[ev["type"]])
 
 async def broadcast(msg):
+    """Envoie un message à tous les Godot connectés ; un client qui ne répond plus est retiré."""
     txt = json.dumps(msg, ensure_ascii=False)
     for c in list(clients):
         try: await c.send(txt)
         except Exception: clients.discard(c)
 
 async def consume():
+    """Lit Kafka en continu : un événement invalide part dans alerte.dlq ; sinon il est gardé en mémoire (pour un Godot qui se connecte en cours de run), envoyé aux clients, et les indicateurs recalculés sont publiés (Godot et topic alerte.indicators)."""
     c = AIOKafkaConsumer("alerte.events", bootstrap_servers=KAFKA, group_id=None, auto_offset_reset="earliest", metadata_max_age_ms=5000)
     await c.start()
     async for m in c:
@@ -57,6 +60,7 @@ async def consume():
             await broadcast(msg); await prod.send("alerte.indicators", json.dumps(msg, ensure_ascii=False).encode(), key=str(ev["run_id"]).encode())
 
 async def handler(ws):
+    """Un client Godot se connecte : il reçoit d'abord le run en cours (événements gardés et derniers états), puis chacune de ses commandes est transmise à la simulation sur alerte.commands."""
     clients.add(ws)
     try:
         for ev in list(buf) + [v for k, v in last_tick.items() if k != "indicator"]: await ws.send(json.dumps(ev, ensure_ascii=False))
@@ -65,6 +69,7 @@ async def handler(ws):
     finally: clients.discard(ws)
 
 async def main():
+    """Démarre la passerelle : producteur Kafka, serveur WebSocket sur le port 8765, puis lecture des événements."""
     global prod
     prod = AIOKafkaProducer(bootstrap_servers=KAFKA); await prod.start()
     async with websockets.serve(handler, "0.0.0.0", 8765, max_size=8_000_000):

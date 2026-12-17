@@ -18,6 +18,7 @@ BANC = [("le pont central est-il fermé ? qui le confirme ?", {"pont-01", "pont-
         ("détour par les hauteurs et le passage", {"voisins-02", "plan-03"}), ("le café est-il dans une zone basse ?", {"cafe-01"})]
 
 async def bench(mode):
+    """Mesure le RAG dans un mode (lexical ou hybride) sur le banc de questions étiquetées : recall@3, hit@3 et MRR."""
     http = None
     if mode != "lexical":
         import httpx; http = httpx.AsyncClient()
@@ -30,6 +31,7 @@ async def bench(mode):
     n = len(BANC); return {"recall@3": rec / n, "hit@3": hit / n, "MRR": rr / n, "rows": rows}, ""
 
 def runs(path):
+    """Dans des runs enregistrés, compte les décisions LLM et les documents qu'elles ont retrouvés, dont les documents peu fiables, avec quelques exemples."""
     n = unrel = nd = 0; samples = []
     for f in sorted(glob.glob(os.path.join(path, "*.jsonl")) if os.path.isdir(path) else [path]):
         for l in open(f, encoding="utf-8"):
@@ -96,10 +98,12 @@ async def souvenirs():
     await pg.close()
 
 def _ilike(t, motif):
+    """Équivalent Python de ILIKE de PostgreSQL (« % » = n'importe quel texte), pour reconnaître les souvenirs pertinents du banc."""
     import re
     return re.fullmatch(".*".join(re.escape(x) for x in motif.lower().split("%")), t.lower(), re.S) is not None
 
 async def main():
+    """Lance l'évaluation (`python eval_rag.py`, ou `souvenirs` pour le rappel des souvenirs par le sens) et écrit le rapport dans data/."""
     if sys.argv[1:] == ["souvenirs"]: return await souvenirs()
     out = ["# Évaluation du RAG", f"Corpus : {len(DOCS)} documents ; banc : {len(BANC)} requêtes étiquetées à la main.", "", "| mode | recall@3 | hit@3 | MRR |", "|---|---|---|---|"]
     detail = None

@@ -35,6 +35,7 @@ def heure(txt):
     return p[0] * 60 + p[1] + p[2] / 60
 
 def hms(t):
+    """Minutes depuis minuit → « 09:20:30 »."""
     s = round(t * 60); return f"{s // 3600:02d}:{s // 60 % 60:02d}:{s % 60:02d}"
 
 def commenter(evs, notes):
@@ -42,6 +43,7 @@ def commenter(evs, notes):
     if notes.get("run") != evs[0]["run_id"]: raise ValueError(f"ces explications concernent le run {notes.get('run')}, pas {evs[0]['run_id']}")
     out, reste = [], sorted(notes["moments"], key=lambda m: heure(m["heure"]))
     def ajouter():
+        """Insère la prochaine explication de la vue générale comme un événement « explication », à son heure."""
         m = reste.pop(0)
         out.append({"schema": evs[0]["schema"], "type": "explication", "run_id": evs[0]["run_id"], "seq": -1, "t_sim": heure(m["heure"]),
                     "t_proc": evs[0]["t_proc"], "agent": m["agent"], "replay": True, "data": {"texte": m["texte"], "general": True}})
@@ -68,7 +70,9 @@ def charger(chemin, fin=None, suivre=None, tests=None, notes=None):
     return out
 
 class Lecteur:
+    """Le lecteur du rejeu : envoie les événements du run à Godot au rythme de l'horloge simulée, gère pauses, vitesse, accéléré du film et redémarrage."""
     def __init__(s, evs, vitesse, pauses, film=False, avance=None, lecture=1.0):
+        """Prépare le rejeu : événements, vitesse, pauses demandées, mode film (une image de Godot fait avancer le temps), avance rapide et temps de lecture."""
         s.lecture = lecture                                     # film : multiplie le temps de lecture des explications
         s.normale, s.avance = vitesse, avance                   # film : vitesse x30 avant l'heure « avance »
         s.evs, s.vitesse, s.pauses0, s.film = evs, vitesse, sorted(pauses), film
@@ -76,13 +80,17 @@ class Lecteur:
         s.marche = asyncio.Event(); s.marche.set(); s.recommencer = asyncio.Event()
         s.occupe = False                                        # une seule scène à la fois (sinon deux fenêtres se partagent la lecture)
 
-    async def envoyer(s, ws, ev): await ws.send(json.dumps(ev, ensure_ascii=False))
+    async def envoyer(s, ws, ev):
+        """Envoie un événement à Godot en JSON."""
+        await ws.send(json.dumps(ev, ensure_ascii=False))
 
     async def info(s, ws, typ, t, **data):
+        """Envoie à Godot un événement de contrôle du rejeu (pause, reprise, vitesse)."""
         await s.envoyer(ws, {"schema": "alerte.event/1", "type": typ, "run_id": s.evs[0]["run_id"], "seq": -1, "t_sim": t,
                              "t_proc": int(time.time() * 1000), "agent": None, "replay": True, "data": data})
 
     async def lire(s, ws):
+        """Boucle du rejeu : envoie chaque événement à son heure, s'arrête aux pauses demandées et aux explications, recommence si Godot le demande."""
         while True:
             s.recommencer.clear(); s.marche.set(); pauses = list(s.pauses0); t = None
             print(f"lecture : run {s.evs[0]['run_id']}, vitesse x{s.vitesse:g}", flush=True)
@@ -133,6 +141,7 @@ class Lecteur:
             t0 = time.monotonic(); await asyncio.sleep(min(.05, reste / s.vitesse)); reste -= (time.monotonic() - t0) * s.vitesse
 
     async def commandes(s, ws):
+        """Reçoit les commandes de Godot pendant le rejeu : image (mode film), pause, reprise, recommencer, vitesse ; les autres sont ignorées car le run est déjà écrit."""
         async for msg in ws:
             try: c = json.loads(msg)
             except ValueError: continue
@@ -150,6 +159,7 @@ class Lecteur:
             else: print(f"commande ignorée pendant un rejeu : {typ}", flush=True)
 
     async def client(s, ws):
+        """Une scène Godot se connecte : lance la lecture et l'écoute des commandes ; une seule scène à la fois."""
         if s.occupe: print("une autre scène est déjà connectée : connexion refusée", flush=True); return
         s.occupe = True
         taches = [asyncio.create_task(s.lire(ws)), asyncio.create_task(s.commandes(ws))]
@@ -162,6 +172,7 @@ class Lecteur:
             for x in taches: x.cancel()
 
 async def main():
+    """Ligne de commande : lit le run (et les explications ou le suivi d'un habitant), démarre le serveur WebSocket à la place de la passerelle, ouvre Godot si demandé, et ferme tout à la fin du film."""
     ap = argparse.ArgumentParser(description="Rejoue un run enregistré dans la scène 3D.")
     ap.add_argument("run"); ap.add_argument("--vitesse", type=float, default=10); ap.add_argument("--pauses", default="")
     ap.add_argument("--suivre"); ap.add_argument("--tests"); ap.add_argument("--explications"); ap.add_argument("--fin"); ap.add_argument("--godot"); ap.add_argument("--select"); ap.add_argument("--film"); ap.add_argument("--avance"); ap.add_argument("--lecture", type=float, default=1.0)
@@ -198,7 +209,9 @@ async def main():
         finally:
             if jeu.poll() is None: fermer(jeu)
 
-def lancer(cmd): return subprocess.Popen(cmd)
+def lancer(cmd):
+    """Lance un programme (Godot) sans attendre qu'il se termine."""
+    return subprocess.Popen(cmd)
 
 def fermer(jeu):
     """Rejeu interrompu (Ctrl+C) : demande d'abord à Godot de se fermer normalement."""

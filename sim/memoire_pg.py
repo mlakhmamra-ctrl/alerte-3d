@@ -15,7 +15,9 @@ SAUTER = {"world.tick", "flood.update", "tick", "metrics"}          # gros et r�
 LIB = {"pont": {"ferme": "le Pont Central est fermé", "ouvert": "le Pont Central est ouvert"},
        "danger": {"true": "le danger est imminent", "false": "pas de danger immédiat"}}
 
-def vecteur(v): return "[" + ",".join(f"{x:.6f}" for x in v) + "]"
+def vecteur(v):
+    """Convertit une liste de nombres au format texte de pgvector (« [0.1,0.2,…] »)."""
+    return "[" + ",".join(f"{x:.6f}" for x in v) + "]"
 
 def quartier(rows):
     """Lignes du tableau commun -> phrases pour le prompt : chaque version en circulation et son poids."""
@@ -27,7 +29,9 @@ def quartier(rows):
     return out
 
 class MemoirePG:
+    """La mémoire des habitants dans PostgreSQL pendant le run : les écritures passent par une file traitée en arrière-plan (la simulation n'attend jamais la base), les lectures du RAG sont faites à la demande. En cas de panne, la simulation repasse en mémoire vive."""
     def __init__(s, dsn):
+        """État initial : pas encore connecté, file d'écriture vide, compteurs à zéro, poids du sens dans le rappel des souvenirs (SOUVENIR_SENS)."""
         s.dsn = dsn; s.ok = False; s.vector = False; s.warn = ""
         s.q = asyncio.Queue(); s.wconn = None; s.writer = None; s.pool = None
         s.n_req = 0; s.ms = 0.0; s.cache = {}; s.Jsonb = None
@@ -70,13 +74,16 @@ class MemoirePG:
         return s.ok
 
     def panne(s, ex):
+        """Note une panne de PostgreSQL : on arrête d'écrire et la simulation continue en mémoire vive."""
         if s.ok: s.ok = False; s.warn = f"PostgreSQL en panne ({ex!r})"[:200]; print(s.warn, "-> mémoire en RAM", flush=True)
 
     # ---------- écriture (file d'attente, dans l'ordre) ----------
     def _push(s, sql, args):
+        """Ajoute une écriture SQL à la file d'attente (sans attendre la base)."""
         if s.ok: s.q.put_nowait((sql, args))
 
     async def _ecrire(s):
+        """Tâche de fond : vide la file d'écriture par lots de 500 requêtes au plus, dans une transaction."""
         while True:
             lot = [await s.q.get()]
             while not s.q.empty() and len(lot) < 500: lot.append(s.q.get_nowait())
@@ -99,11 +106,13 @@ class MemoirePG:
         except asyncio.TimeoutError as ex: s.panne(ex)
 
     def start_run(s, run, scenario, seed, t0, t1, agents):
+        """Enregistre un nouveau run et la liste de ses habitants."""
         s._push("INSERT INTO memoire.run (run_id, scenario, graine, n_agents, t_debut, t_fin) VALUES (%s, %s, %s, %s, %s, %s)",
                 (run, scenario, seed, len(agents), t0, t1))
         for aid, nom in agents: s._push("INSERT INTO memoire.agent (run_id, agent_id, nom) VALUES (%s, %s, %s)", (run, aid, nom))
 
     def souvenir(s, run, agent, t, texte, tags, msg=None):
+        """Enregistre un souvenir d'habitant (mémoire individuelle) avec ses étiquettes et le message d'origine éventuel."""
         s._push("INSERT INTO memoire.souvenir (run_id, agent_id, t_sim, texte, tags, msg_id) VALUES (%s, %s, %s, %s, %s, %s)",
                 (run, agent, t, texte, sorted(str(x) for x in tags if x), msg))
 
@@ -117,6 +126,7 @@ class MemoirePG:
                     "ON CONFLICT DO NOTHING", (run, mid, dest, canal, perdu, t_recu))
 
     def evenement(s, ev):
+        """Enregistre un événement dans le journal brut (JSONB) ; les croyances et l'état réel du monde vont aussi dans leurs tables, pour mesurer le contexte commun en SQL."""
         if not s.ok or ev["type"] in SAUTER or ev["run_id"] == "control": return
         d = ev["data"]
         s._push("INSERT INTO memoire.evenement (run_id, seq, type, t_sim, agent_id, data) VALUES (%s, %s, %s, %s, %s, %s)",
@@ -130,6 +140,7 @@ class MemoirePG:
 
     # ---------- lecture (RAG) ----------
     async def _lire(s, sql, args, compter=True):
+        """Exécute une requête de lecture et compte sa durée (seules les recherches du RAG sont comptées)."""
         t = time.monotonic()
         async with s.pool.connection() as c: rows = await (await c.execute(sql, args)).fetchall()
         if compter: s.n_req += 1; s.ms += (time.monotonic() - t) * 1000      # seules les recherches du RAG sont comptées
@@ -155,6 +166,7 @@ class MemoirePG:
         return s.cache[key]
 
     async def rappel(s, run, agent, question, sujets, personnes, t, k=3):
+        """Retrouve les k souvenirs les plus utiles d'un habitant pour une question, connus avant l'heure t : par les mots et le sens (pgvector) si les embeddings existent, par les mots seuls sinon."""
         v = await s.vecteur_question(question)
         if v is not None:
             rows = await s._lire("SELECT texte FROM memoire.rag_souvenirs_hybride(%s, %s, %s, %s::text[], %s::text[], %s::numeric, %s::public.vector, %s::int, %s::numeric)",
@@ -165,6 +177,7 @@ class MemoirePG:
         return [r[0] for r in rows]
 
     async def collectif(s, run):
+        """Lit le tableau commun du quartier (mémoire collective) : ce que disent les messages du groupe, avec le nombre de sources indépendantes."""
         return quartier(await s._lire("SELECT * FROM memoire.rag_collectif(%s)", (run,)))
 
     # ---------- embeddings des souvenirs (en arrière-plan) ----------
@@ -183,16 +196,19 @@ class MemoirePG:
         s.n_vec += len(rows); return len(rows)
 
     async def _vectoriser(s):
+        """Tâche de fond : calcule les embeddings des nouveaux souvenirs dès qu'Ollama est libre, et réessaie plus tard s'il est occupé."""
         while True:
             try: n = await s.vectoriser() if s.ok else 0
             except Exception: n = 0; await asyncio.sleep(10)              # Ollama occupé ou absent : on réessaie plus tard
             await asyncio.sleep(.5 if n else 2)
 
     def snap(s):
+        """Compteurs de la mémoire pour les événements metrics : mode, nombre et durée des requêtes, souvenirs vectorisés, taille de la file."""
         return {"memoire": "postgres" if s.ok else "ram", "pg_requetes": s.n_req, "pg_ms": round(s.ms / max(1, s.n_req), 1),
                 "pg_vecteurs": s.vector, "pg_souvenirs_vectorises": s.n_vec, "pg_file": s.q.qsize()}
 
     async def close(s):
+        """Termine proprement : écrit ce qui reste dans la file, arrête les tâches de fond et ferme les connexions."""
         await s.flush()
         for x in (s.writer, s.vectoriseur):
             if x: x.cancel()

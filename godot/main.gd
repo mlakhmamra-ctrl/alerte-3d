@@ -106,6 +106,7 @@ var waiting := Label.new()
 var btns := {}
 var shot := {}          # capture d'écran automatique : godot --path . -- --shot=img.png --after=20 [--select=A04 [--fpv=1]] [--cam=x,y,z,dist,yaw,pitch]
 
+## Au lancement : ciel et lumière, construction du monde, caméra, interface, puis connexion à la passerelle (ou au rejeu) par WebSocket.
 func _ready() -> void:
 	_environment()
 	world = WorldBuilder.new()
@@ -148,6 +149,7 @@ func _ready() -> void:
 
 const SKY_TOP := Color("6d6aa8")
 const SKY_HOR := Color("f0a77c")
+## Ciel, brouillard, lumière du soleil et ombres de la scène.
 func _environment() -> void:
 	sky_mat = ProceduralSkyMaterial.new()
 	sky_mat.sky_top_color = SKY_TOP                 # ciel de fin de journée, rose et violet, comme dans la vidéo
@@ -215,6 +217,7 @@ func _environment() -> void:
 	add_child(rain)
 
 # ---------- interface ----------
+## Crée un panneau d'interface semi-transparent aux coins arrondis.
 func _panel(pos: Vector2, size: Vector2, alpha := 0.78) -> PanelContainer:
 	var p := PanelContainer.new()
 	var sb := StyleBoxFlat.new()
@@ -229,6 +232,7 @@ func _panel(pos: Vector2, size: Vector2, alpha := 0.78) -> PanelContainer:
 	txt.add_child(p)
 	return p
 
+## Règle un texte riche (BBCode) : taille de police, hauteur ajustée au contenu, sans barre de défilement.
 func _rt(r: RichTextLabel, fs := 15) -> void:
 	r.bbcode_enabled = true
 	r.fit_content = true
@@ -238,6 +242,7 @@ func _rt(r: RichTextLabel, fs := 15) -> void:
 	r.add_theme_font_size_override("italics_font_size", fs)
 	r.mouse_filter = Control.MOUSE_FILTER_IGNORE
 
+## Change la taille du texte du panneau « pourquoi » (explications du rejeu) pour qu'il tienne à l'écran.
 func _why_taille(fs: int) -> void:
 	why_fs = fs
 	why_attente = 3
@@ -245,6 +250,7 @@ func _why_taille(fs: int) -> void:
 		why_lbl.add_theme_font_size_override(n, fs)
 	why_panel.size.y = 0
 
+## Construit toute l'interface : panneaux d'indicateurs, journal, graphiques, fiches des habitants, boutons de commande.
 func _ui() -> void:
 	add_child(ui)
 	add_child(txt)
@@ -369,6 +375,7 @@ func _ui() -> void:
 	waiting.size = Vector2(800, 100)
 	txt.add_child(waiting)
 
+## Ajoute la fiche cliquable d'un habitant de la fiche (nom, situation, couleur) qui le sélectionne.
 func _card(info: Dictionary, col: Color) -> void:
 	var bt := Button.new()                           # fiche cliquable : sélectionne l'habitant
 	bt.focus_mode = Control.FOCUS_NONE
@@ -391,6 +398,7 @@ func _card(info: Dictionary, col: Color) -> void:
 	cards_box.add_child(bt)
 	cards[info["id"]] = [bt, r, sb]
 
+## Action d'un bouton ou d'une touche : envoie la commande à la simulation (alerte, rumeur, pont, réseau, pause, vitesse, relance…) ou ouvre la page des villageois.
 func _on_button(id: String) -> void:
 	match id:
 		"alert": _send({"type": "inject_alert"})
@@ -426,11 +434,13 @@ func _on_button(id: String) -> void:
 			show_text = not show_text
 			txt.visible = show_text
 
+## Envoie une commande JSON à la simulation par le WebSocket, si la connexion est ouverte.
 func _send(d: Dictionary) -> void:
 	if ws.get_ready_state() == WebSocketPeer.STATE_OPEN:
 		ws.send_text(JSON.stringify(d))
 		_banner("[color=#9fb0c0]Commande envoyée : %s[/color]" % d["type"])
 
+## Affiche un message en haut de l'écran et le garde dans le fil des derniers événements.
 func _banner(t: String) -> void:
 	banner.text = t
 	feed.append("[color=#8899aa]%s[/color]  %s" % [_hm(t_sim), t])
@@ -438,10 +448,12 @@ func _banner(t: String) -> void:
 		feed.pop_front()
 	feed_lbl.text = "[color=#8899aa]FIL EN DIRECT[/color]\n" + "\n".join(feed)
 
+## Minutes depuis minuit → « 09:20 ».
 func _hm(t: float) -> String:
 	t = max(0.0, t)
 	return "%02d:%02d" % [int(t / 60.0), int(fmod(t, 60.0))]
 
+## Nom lisible d'un habitant ou d'une source (mairie, anonyme) à partir de son identifiant.
 func _name(id) -> String:
 	if id == null:
 		return "?"
@@ -452,6 +464,7 @@ func _name(id) -> String:
 	return "%s (%s)" % [ainfo.get(str(id), {}).get("name", str(id)), str(id)]
 
 # ---------- réseau ----------
+## À chaque image : lit les messages du WebSocket, anime la scène, la caméra et l'interface ; en mode film, signale chaque image au rejeu.
 func _process(delta: float) -> void:
 	ws.poll()
 	var st := ws.get_ready_state()
@@ -485,6 +498,7 @@ func _process(delta: float) -> void:
 	_camera(delta)
 	_hud()
 
+## Traite un événement reçu de la simulation selon son type (départ, arrivée, message, croyance, eau, indicateurs, pont, rumeur…) et met à jour la scène et les panneaux.
 func _handle(txt: String) -> void:
 	var ev = JSON.parse_string(txt)
 	if typeof(ev) != TYPE_DICTIONARY:
@@ -597,6 +611,7 @@ func _handle(txt: String) -> void:
 			elif d.get("cmd") == "resume":
 				paused = false
 
+## Début d'un run (run.start) : remet tout à zéro, construit le quartier, crée les habitants et leurs fiches.
 func _start(d: Dictionary) -> void:
 	run_info = d
 	started = true
@@ -651,6 +666,7 @@ func _start(d: Dictionary) -> void:
 	why_lbl.text = ""
 	_banner("[b]Nouveau run[/b] %s · scénario %s · mode %s · %d habitants (%s pensent avec un LLM)%s" % [str(d.get("seed", "")), d["scenario"], d["mode"], d["n_agents"], ", ".join(d.get("llm_agents", [])), "  [color=#ffd23f]REJEU (aucun appel LLM)[/color]" if replay else ""])
 
+## Ajoute une ligne au journal d'un habitant (affiché quand on le sélectionne).
 func _log(a, s: String) -> void:
 	if a == null or not journal.has(str(a)):
 		return
@@ -659,6 +675,7 @@ func _log(a, s: String) -> void:
 	if j.size() > 40:
 		j.pop_front()
 
+## Un message part : impulsion visuelle de l'auteur vers chaque destinataire (couleur selon le type, différente selon le canal) et ligne dans les journaux.
 func _say(a: String, d: Dictionary) -> void:
 	var col: Color = KIND_COL.get(d.get("kind", "message"), Color.WHITE)
 	var to: Array = d.get("to", [])
@@ -680,12 +697,14 @@ func _say(a: String, d: Dictionary) -> void:
 		chans[CANAL_FR.get(via.get(r, ""), "?")] = true
 	_banner("[color=#%s][b]%s → %s[/b][/color] [color=#9fb0c0]%s · %s[/color]  « %s »%s" % [col.to_html(false), _name(a), ", ".join(to.map(func(x): return _name(x))), KIND_FR.get(d.get("kind", ""), ""), ", ".join(chans.keys()), said, src])
 
+## Garde l'historique des indicateurs (contexte commun, convergence, à l'abri) pour le graphique.
 func _push_hist() -> void:
 	hist.append([t_sim, float(ind.get("common_context", 0)), float(ind.get("convergence_refuge", 0)), float(ind.get("safe_pct", 0))])
 	if hist.size() > 600:
 		hist.pop_front()
 	chart.queue_redraw()
 
+## Dessine le graphique de l'évolution des indicateurs dans le temps.
 func _draw_chart() -> void:
 	var w := chart.size.x
 	var h := chart.size.y
@@ -705,6 +724,7 @@ func _draw_chart() -> void:
 		pass
 
 # ---------- animation ----------
+## Anime l'eau (montée progressive), l'orage, la nuit, les sirènes et chaque habitant.
 func _animate(delta: float) -> void:
 	level_shown = lerp(level_shown, level, min(1.0, delta * 2.0))
 	storm = clamp((level_shown + 0.2) / 0.9, 0.0, 1.0)
@@ -738,6 +758,7 @@ func _animate(delta: float) -> void:
 
 var fx_mesh := ImmediateMesh.new()
 var fx_inst: MeshInstance3D
+## Dessine les effets en 3D : impulsions des messages entre habitants, ondes des bulletins, et liens de l'habitant sélectionné.
 func _draw_fx() -> void:
 	if fx_inst == null:
 		fx_inst = MeshInstance3D.new()
@@ -801,6 +822,7 @@ func _draw_fx() -> void:
 	fx_mesh.surface_end()
 
 # ---------- caméra ----------
+## Souris et clavier : clic pour sélectionner, molette pour zoomer, glisser pour tourner, touches (vues, commandes) ; tout est ignoré pendant un film.
 func _unhandled_input(e: InputEvent) -> void:
 	if shot.has("film"):                              # film : souris et clavier ignorés (sinon la caméra bouge dans la vidéo)
 		return
@@ -860,6 +882,7 @@ func _unhandled_input(e: InputEvent) -> void:
 				sel = ""
 				fpv = false
 
+## Sélectionne l'habitant cliqué (dans la frise des habitants ou dans la scène 3D).
 func _pick(p: Vector2) -> void:
 	for id in pop_pos:                                # clic sur une pastille de la frise des habitants
 		if p.distance_to(pop_pos[id]) < 11.0:
@@ -878,6 +901,7 @@ func _pick(p: Vector2) -> void:
 			best = id
 	sel = best
 
+## Place la caméra selon le mode : vue libre, suivi d'un habitant, première personne, vue de dessus ou orbite lente, sans traverser les murs en sortant de la première personne.
 func _camera(delta: float) -> void:
 	if fpv and (sel == "" or not agents.has(sel)):
 		fpv = false
@@ -936,16 +960,20 @@ func _camera(delta: float) -> void:
 	cam_attr.dof_blur_near_transition = d * 0.35
 
 # ---------- panneaux ----------
+## Formate une part (0 à 1) en pourcentage, tiret si elle manque.
 func _pct(x) -> String:
 	return "—" if x == null else "%d %%" % int(round(float(x) * 100))
 
+## Petite barre de progression en caractères pour les panneaux.
 func _bar(x: float, w := 16) -> String:
 	var n := int(round(clamp(x, 0.0, 1.0) * w))
 	return "█".repeat(n) + "░".repeat(w - n)
 
+## Position du bord droit de la scène, à gauche des panneaux de droite.
 func _bord_droit() -> float:
 	return why_panel.position.x if why_panel.visible else right_panel.position.x
 
+## Met à jour les panneaux texte : heure, indicateurs, état du pont et du réseau, refuges, habitant sélectionné et sa dernière décision.
 func _hud() -> void:
 	var vs := get_viewport().get_visible_rect().size
 	left_panel.size.y = vs.y - 28
@@ -1064,6 +1092,7 @@ func _hud() -> void:
 			s += x + "\n"
 		insp.text = s
 
+## Panneau du suivi d'un habitant (rejeu) : seulement ce qu'il vit et croit, pas la vérité du monde.
 func _suivi_hud(vs: Vector2) -> void:            # suivi : ce que l'habitant vit et croit (pas la vérité du monde)
 	var i: Dictionary = ainfo[sel]
 	var v = agents[sel]
@@ -1081,6 +1110,7 @@ func _suivi_hud(vs: Vector2) -> void:            # suivi : ce que l'habitant vit
 	s += "[color=#ffd23f][b]PAUSE · Espace : continuer[/b][/color]" if paused else "[color=#8899aa]Espace : pause · clic droit + glisser : regarder autour · V : vue extérieure[/color]"
 	fpv_lbl.text = s
 
+## Panneau de la vue à la première personne : ce que l'habitant voit (eau) et sait, et sa dernière décision.
 func _fpv_hud(vs: Vector2) -> void:              # vue subjective : ce que l'habitant voit et sait, en temps réel
 	var i: Dictionary = ainfo[sel]
 	var v = agents[sel]
@@ -1103,6 +1133,7 @@ func _fpv_hud(vs: Vector2) -> void:              # vue subjective : ce que l'hab
 
 # ---------- repères visuels sans texte ----------
 var pop_pos := {}
+## Dessine les repères en 2D : barre de l'horloge simulée avec ses moments clés, état de la connexion, pause, attente de la simulation.
 func _draw_vis() -> void:
 	var vs := vis.size
 	var now := Time.get_ticks_msec() / 1000.0

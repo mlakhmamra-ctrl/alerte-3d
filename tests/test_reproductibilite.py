@@ -30,6 +30,7 @@ SCENARIOS = {
 
 
 def empreinte(fichier):
+    """Empreinte SHA-256 d'un run, sans ce qui change d'une exécution à l'autre (identifiant, heure réelle, numéro, métriques techniques)."""
     h, n = hashlib.sha256(), 0
     with open(fichier, encoding="utf-8") as f:
         for ligne in f:
@@ -45,6 +46,7 @@ def empreinte(fichier):
 
 
 def lancer(nom, dossier, hashseed):
+    """Lance la simulation pour un scénario du test et renvoie l'empreinte du run produit."""
     env = {**os.environ, **BASE, **SCENARIOS[nom], "RUNS_DIR": str(dossier), "PYTHONHASHSEED": str(hashseed), "PYTHONIOENCODING": "utf-8",
            "PANNE_RESEAU": SCENARIOS[nom].get("PANNE_RESEAU", "none")}
     r = subprocess.run([sys.executable, "main.py"], cwd=SIM, env=env, capture_output=True, text=True, encoding="utf-8", timeout=600)
@@ -54,6 +56,7 @@ def lancer(nom, dossier, hashseed):
 
 
 def lire():
+    """Lit les empreintes de référence (tests/empreintes.json)."""
     if not os.path.exists(FICHIER):
         return {}
     with open(FICHIER, encoding="utf-8") as f:
@@ -62,6 +65,7 @@ def lire():
 
 @pytest.mark.parametrize("nom", list(SCENARIOS))
 def test_meme_graine_memes_evenements(nom, tmp_path):
+    """Pour chaque scénario, la même graine redonne exactement les mêmes événements que les empreintes de référence ; MAJ_EMPREINTES=1 les régénère après un changement voulu."""
     obtenu = lancer(nom, tmp_path, hashseed=list(SCENARIOS).index(nom) * 101 + 13)
     if os.getenv("MAJ_EMPREINTES"):
         tout = lire()

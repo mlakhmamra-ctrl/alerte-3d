@@ -5,8 +5,12 @@ La convergence (accord) est suivie à part de l'exactitude : un groupe peut êtr
 T_ALERT0 = 540.0                                     # 09:00, premier bulletin
 
 class Indicators:
-    def __init__(s): s.reset({})
+    """Calcule en continu les indicateurs d'émergence à partir des événements : à l'abri, départs, contexte commun, convergence, exactitude des croyances, messages et rumeurs, refuges, victimes, exposés. Utilisé à l'identique par la simulation et par la passerelle."""
+    def __init__(s):
+        """Crée un calculateur vide ; reset() le prépare quand le run démarre."""
+        s.reset({})
     def reset(s, start):
+        """Remet tout à zéro au début d'un run, à partir de run.start : nombre d'habitants, refuges et capacités, vérité initiale, compteurs."""
         s.n = start.get("n_agents", 0); s.caps = {r["id"]: r["cap"] for r in start.get("refuges", [])}
         s.belief = {}; s.truth = {"bridge": "ouvert", "danger": False, "refuges": list(s.caps)}
         s.depart, s.arrive, s.wet, s.blocked, s.sheltered = {}, {}, {}, set(), set()
@@ -58,6 +62,7 @@ class Indicators:
         else: return False
         return True
     def correct(s, b):
+        """Pour une croyance (pont, refuge, danger), dit si chacun des trois éléments correspond à l'état réel du monde."""
         br, rf, dg = b
         return [br == s.truth["bridge"], rf in s.truth["refuges"], dg == s.truth["danger"]]
     def ok(s, i):
@@ -66,10 +71,12 @@ class Indicators:
         if i in s.arrive: o[1] = True
         return o
     def recheck(s, i):
+        """Met à jour la liste des habitants qui ont la bonne lecture des trois faits (base du contexte commun)."""
         if i in s.idset:
             if all(s.ok(i)): s.good.add(i)
             else: s.good.discard(i)
     def recheck_all(s):
+        """Revérifie tous les habitants, quand la vérité du monde change (pont fermé, danger, refuges)."""
         for i in s.ids: s.recheck(i)
     def integrate(s, ev):
         """Contexte commun à cet instant, et son intégrale dans le temps (moyenne pondérée par la durée). Renvoie None."""
@@ -78,11 +85,13 @@ class Indicators:
         if t >= 0: s.cc_last = (t, cc)
         return None
     def snap(s, ev):
+        """Photo des indicateurs à cet instant : à l'abri, départs et délai moyen, convergence, exactitude, contexte commun (instantané et moyenne dans le temps), messages, rumeurs, refuges, bloqués, victimes, exposés."""
         n = max(1, s.n); ids = s.ids
         bel = [s.belief.get(i, ("inconnu", "aucun", False)) for i in ids]
         ok = [s.ok(i) for i in ids]
         s.integrate(ev); cc = len(s.good) / n
         def mode_share(vals, exclude=()):
+            """Valeur la plus fréquente d'une liste (en ignorant certaines valeurs) et son nombre : sert à la convergence sur un refuge ou un état du pont."""
             c = {}
             for v in vals:
                 if v not in exclude: c[v] = c.get(v, 0) + 1

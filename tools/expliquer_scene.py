@@ -26,16 +26,21 @@ EVTS = {"agent.prepare": "commence à préparer son départ", "agent.depart": "p
         "agent.observe": "observe", "agent.verify": "appelle le poste municipal", "agent.verify_result": "réponse du poste", "agent.blocked": "est bloqué(e)",
         "agent.shelter": "se met à l'abri", "agent.distress": "est en danger", "agent.victim": "devient victime", "agent.say": "écrit", "llm.incident": "incident LLM"}
 
-def hm(t): t = int(round(t)); return f"{t // 60:02d}:{t % 60:02d}"
+def hm(t):
+    """Minutes depuis minuit → « 09:20 »."""
+    t = int(round(t)); return f"{t // 60:02d}:{t % 60:02d}"
 
 def lire(chemin):
+    """Lit un run JSONL en liste d'événements."""
     with open(chemin, encoding="utf-8") as f: return [json.loads(l) for l in f if l.strip()]
 
 def profils(evs):
+    """Profils des habitants, habitants suivis (SCENE) et événement run.start d'un run."""
     st = next((e for e in evs if e["type"] == "run.start"), None)
     return ({a["id"]: a for a in st["data"]["agents"]} if st else {}), (st["data"].get("scene", []) if st else []), st
 
 def detail_evt(e):
+    """Résumé lisible d'un événement d'habitant (départ, changement de chemin, arrivée, observation, message…) pour le récit."""
     d = e["data"]; t = e["type"]
     if t == "agent.depart": return f"vers {d.get('refuge')} par {str(d.get('via', '')).replace('_', ' ')}"
     if t == "agent.reroute": return f"{d.get('reason')} → {d.get('refuge') or 'chez soi'}"
@@ -52,6 +57,7 @@ def signature(th):
     return (d["action"], d["decider"], d.get("risk"), sc.get("n_messages"), sc.get("etat"), sc.get("eau_vue_cm"), (sc.get("regles") or {}).get("action"))
 
 def bloc_regles(rg, choisi, est_llm, ecartees_avant=None):
+    """Explique le raisonnement des règles : sources du risque, chaque condition de départ remplie ou non, action choisie et actions écartées avec leur raison."""
     L = []
     src = rg["sources_risque"]
     parts = ", ".join(f"{SOURCE_FR[k]} {v:g}" for k, v in sorted(src.items(), key=lambda x: -x[1]) if v > 0) or "aucune"
@@ -76,6 +82,7 @@ def bloc_regles(rg, choisi, est_llm, ecartees_avant=None):
     return L
 
 def raconter(evs, aid, tout=False, prompt=False):
+    """Récit complet d'un habitant : profil, puis chaque décision avec ce qu'il savait, ce qu'il a choisi, pourquoi, et ce que les règles auraient fait."""
     P, suivis, st = profils(evs)
     p = P.get(aid, {})
     mine = [e for e in evs if e.get("agent") == aid]
@@ -136,6 +143,7 @@ def raconter(evs, aid, tout=False, prompt=False):
     return out
 
 def synthese(evs, aid):
+    """Bilan LLM / règles d'un habitant : combien de décisions du LLM sont celles des règles, et le détail des écarts."""
     th = [e for e in evs if e.get("agent") == aid and e["type"] == "agent.think" and e["data"].get("scene")]
     llm = [e for e in th if e["data"]["decider"] in ("big", "small")]
     if not llm: return []
@@ -146,6 +154,7 @@ def synthese(evs, aid):
     return L + [""]
 
 def main():
+    """Ligne de commande : liste les habitants suivis, ou écrit le récit des habitants demandés (à l'écran ou dans un fichier)."""
     ap = argparse.ArgumentParser(description="Explique les décisions d'un ou plusieurs habitants dans un run enregistré.")
     ap.add_argument("run"); ap.add_argument("agents", nargs="*")
     ap.add_argument("-o", "--sortie"); ap.add_argument("--tout", action="store_true"); ap.add_argument("--prompt", action="store_true"); ap.add_argument("--liste", action="store_true")

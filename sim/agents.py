@@ -38,12 +38,15 @@ def trait(key, pct):
     return zlib.crc32(key.encode()) % 100 < pct
 
 def who(src, agents):
+    """Nom lisible de l'auteur d'un message, pour les justifications et les prompts : la mairie, un message anonyme, ou « Prénom (id) »."""
     if src == "mairie": return "la mairie (bulletin officiel)"
     if src == "anonyme": return "un message anonyme sans source"
     a = agents.get(src); return f"{a.name} ({src})" if a else src
 
 class Agent:
+    """Un habitant : son profil (fiche), ce qu'il croit (risque, pont, refuge, danger), sa mémoire, sa boîte de messages, son état (chez lui, se prépare, marche, à l'abri, victime) et sa façon de décider, par règles ou avec un LLM."""
     def __init__(s, p, home_node, rng):
+        """Crée l'habitant à partir de son profil : position et maison, souvenirs de départ, croyances initiales (pont inconnu, aucun refuge, pas de danger), trait téméraire tiré de façon déterministe, et état « chez soi »."""
         s.p = p; s.id, s.name = p["id"], p["name"]; s.kind = p["engine"]; s.model = None; s.rng = rng
         s.x, s.z = float(p["pos"][0]), float(p["pos"][1]); s.home = home_node; s.node = home_node
         s.mem = [(540.0, m, {"souvenir"}) for m in p.get("memory", [])]
@@ -73,16 +76,20 @@ class Agent:
 
     # ---------- perception ----------
     def remember(s, t, text, *tags, msg=None):
+        """Ajoute un souvenir horodaté et étiqueté (60 au plus gardés en mémoire de travail) ; la copie complète part dans PostgreSQL si la mémoire en base est active."""
         s.mem.append((t, text, set(tags))); del s.mem[:-60]
         if s.sink: s.sink(s, t, text, tags, msg)                  # copie dans PostgreSQL (World), qui garde tout
 
     def trust_of(s, src, canal=None):
+        """Confiance (1 à 5) accordée à une source : celle du profil pour la mairie, 1 pour un anonyme, 5 pour la famille, celle des voisins sinon (un point de moins sur le groupe du quartier)."""
         if src == "mairie": return s.p["trust_off"]
         if src == "anonyme": return 1
         if src in s.family: return 5                                  # on croit sa famille
         return max(1, s.p["trust_nb"] - (1 if canal == "groupe" else 0))   # le groupe du quartier : on y lit de tout, on s'y fie moins
 
-    def trust_msg(s, m): return s.trust_of(m["src"], m.get("canal"))
+    def trust_msg(s, m):
+        """Confiance accordée à un message reçu, selon son auteur et le canal par lequel il est arrivé."""
+        return s.trust_of(m["src"], m.get("canal"))
 
     # ---------- interprétation à règles (aussi le repli des agents LLM) ----------
     def rule_risk_parts(s, now, w):
@@ -111,6 +118,7 @@ class Agent:
         return (best[0], min(1.0, best[2] / 5)) if best else (s.bridge, s.bridge_cert)
 
     def ready_to_leave(s, risk=None):
+        """Les conditions de départ des règles : risque au moins égal au seuil du profil, assez de confirmations, et, pour qui l'exige, une observation locale ou une information vérifiée."""
         if (s.risk if risk is None else risk) < s.p["threshold"]: return False
         if len(s.confirm) < s.p["needs_conf"]: return False
         if s.p["local_obs"] and not (s.local_obs or any(m.get("verified") or m["src"] == "mairie" and SEV.get(m["level"], 0) >= 90 for m in s.inbox_read)): return False
@@ -138,6 +146,7 @@ class Agent:
         return None, None
 
     async def rule_decide(s, w, now):
+        """Décision par règles : calcule le risque et la croyance sur le pont, décide s'il y a danger, puis choisit vérifier, préparer le départ, partir ou rester, avec une justification lisible (« risque 62 ≥ seuil 55… »)."""
         s.risk = s.rule_risk(now, w)
         b, c = s.rule_bridge_belief()
         if b != s.bridge: s.bridge, s.bridge_cert = b, c
@@ -215,6 +224,7 @@ class Agent:
 
     # ---------- LLM ----------
     def system_prompt(s, w):
+        """Prompt système du LLM : qui est l'habitant (situation, confiances, vitesse, contraintes, personnes à charge, moyens de communication) et les règles du jeu à respecter."""
         p = s.p
         return (f"Tu es {s.name}, habitant(e) du quartier des Quais à Rive-Claire (monde fictif). {p['situation']} "
                 f"Ta confiance dans les alertes officielles est de {p['trust_off']}/5, dans tes voisins de {p['trust_nb']}/5. "
@@ -227,6 +237,7 @@ class Agent:
 
     @staticmethod
     def schema():
+        """Schéma JSON imposé à la réponse du LLM : croyance (pont, refuge, danger imminent), risque 0-100, action parmi la liste, itinéraire, justification et message."""
         return {"type": "object", "properties": {
             "croyance": {"type": "object", "properties": {"pont_central": {"type": "string", "enum": ["ouvert", "ferme", "inconnu"]},
                                                           "refuge": {"type": "string", "enum": [*REFUGES, "aucun"]},
@@ -300,12 +311,14 @@ class Agent:
         await s.apply(w, d, now2)
 
     async def publish_belief(s, w):
+        """Publie agent.belief quand une croyance change (le risque par tranches de 5), pour les indicateurs et l'affichage."""
         b = (s.bridge, s.refuge, s.danger, s.risk // 5)
         if b != getattr(s, "_last_belief", None):
             s._last_belief = b
             await w.emit("agent.belief", s.id, bridge=s.bridge, refuge=s.refuge, danger=s.danger, risk=s.risk, certainty=round(s.bridge_cert, 2))
 
     async def apply(s, w, d, now):
+        """Applique l'action décidée si elle est possible dans l'état actuel (vérifier, préparer, partir, changer d'itinéraire ; sinon elle est sans effet), puis envoie ou relaie les messages : relais selon la confiance pour les règles, message rédigé par le LLM sinon."""
         a = d["action"]
         if a == "verifier" and s.verify_until is None and s.state in ("home", "preparing"):
             s.verify_until = now + 3; await w.emit("agent.verify", s.id, topic="pont", until=round(s.verify_until, 2))
@@ -335,6 +348,7 @@ class Agent:
             s.seen_msgs.update(m["id"] for m in s.inbox_read)
 
     async def start_prep(s, w, now, full=True, why=None):
+        """Commence la préparation du départ ; l'habitant sera prêt après son temps de préparation (réduit à 1 min s'il part tout de suite, sauf s'il a quelqu'un à charge)."""
         prep = s.p["prep"] if full or s.p["prep"] >= 6 else 1                # Lina et Maya ne peuvent pas partir sans préparer
         s.state, s.t_ready = "preparing", now + prep
         s.remember(now, f"{hm(now)} — je prépare mon départ (prêt vers {hm(s.t_ready)}){' : ' + why if why else ''}", "depart")
@@ -363,6 +377,7 @@ class Agent:
         s.state = "blocked"; await w.emit("agent.blocked", s.id, reason=reason, at=s.node)
 
     async def depart(s, w, now, via=None):
+        """Quitte la maison : choisit le refuge et le chemin qu'il croit praticables, publie agent.depart avec le trajet ; sans chemin, il s'abrite ou se retrouve bloqué."""
         r, p = s.choose_refuge_and_route(w, s.refuge if s.refuge in REFUGES else None, via)
         if not p:
             await s.shelter_or_block(w, now, "aucun chemin que je crois praticable"); return
@@ -373,6 +388,7 @@ class Agent:
                      length=round(w.streets.length(p), 1), why=s.why)
 
     async def reroute(s, w, now, via, reason):
+        """Change de chemin en route (rue inondée, pont fermé, refuge plein ou décision) : nouveau refuge et nouveau trajet depuis le carrefour où il est, sinon abri ou blocage."""
         s.node = s.path[s.seg] if s.path else s.node
         s.x, s.z = w.streets.nodes[s.node]
         old = s.refuge

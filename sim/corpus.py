@@ -2,7 +2,9 @@
 Sources variées : mairie, plan du quartier, archives de la messagerie de voisinage, retours de la crue de 2019.
 Certaines informations sont périmées ou fausses (reliable=False) : un bon agent vérifie la source et la date.
 site = sujet principal (pont, passage, ecole, gymnase, quais, general) ; topic sert à évaluer la récupération (F2), jamais à filtrer."""
-def D(id, site, topic, year, source, text, reliable=True): return {"id": id, "site": site, "topic": topic, "year": year, "source": source, "reliable": reliable, "text": text}
+def D(id, site, topic, year, source, text, reliable=True):
+    """Crée un document du corpus : identifiant, lieu, sujet, année, source, texte, et fiabilité (False pour les documents faux ou périmés exprès)."""
+    return {"id": id, "site": site, "topic": topic, "year": year, "source": source, "reliable": reliable, "text": text}
 
 DOCS = [
  D("plan-01", "general", "acces", 2025, "plan du quartier", "Rive-Claire : le quartier des Quais est sur la rive sud. Les deux refuges sont l'École des Tilleuls (rive sud, ouest) et le Gymnase des Hauteurs (rive nord, est)."),

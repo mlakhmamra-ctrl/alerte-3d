@@ -8,6 +8,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 LAT = float(os.getenv("FAKE_LATENCY", "1.0")); BAD = float(os.getenv("FAKE_BAD_RATE", "0.05")); rng = random.Random(int(os.getenv("FAKE_SEED", "7")))
 
 def gen(schema, key=""):
+    """Fabrique une valeur au hasard qui respecte un schéma JSON (énumérations, objets, entiers, nombres, textes)."""
     t = schema.get("type")
     if "enum" in schema: return rng.choice(schema["enum"])
     if t == "object": return {k: gen(v, k) for k, v in schema.get("properties", {}).items()}
@@ -18,6 +19,7 @@ def gen(schema, key=""):
     return f"({key})"
 
 def smart(schema, user):
+    """Réponse du faux LLM : un JSON valide, un peu cohérent avec le prompt (évacuation, eau, rumeur), avec des choix au hasard et parfois de mauvaises réponses exprès, pour tester la chaîne."""
     o = gen(schema)
     if "croyance" not in o: return o
     low = user.lower()
@@ -43,13 +45,21 @@ def smart(schema, user):
     return o
 
 class H(BaseHTTPRequestHandler):
-    def log_message(self, *a): pass
+    """Serveur HTTP qui imite l'API d'Ollama : liste des modèles, /api/chat, /api/generate et /api/embed."""
+    def log_message(self, *a):
+        """Coupe le journal HTTP (sinon chaque requête s'affiche)."""
+        pass
     def _send(self, obj, code=200):
+        """Envoie une réponse JSON avec son code HTTP."""
         b = json.dumps(obj).encode(); self.send_response(code); self.send_header("Content-Type", "application/json"); self.send_header("Content-Length", str(len(b))); self.end_headers(); self.wfile.write(b)
     def do_GET(self):
+        """GET : liste des modèles (/api/tags), sinon « ok »."""
         self._send({"models": [{"name": "fake"}]}) if self.path.startswith("/api/tags") else self._send({"status": "ok"})
-    def do_HEAD(self): self.send_response(200); self.end_headers()
+    def do_HEAD(self):
+        """HEAD : répond simplement 200 (vérification de santé du conteneur)."""
+        self.send_response(200); self.end_headers()
     def do_POST(self):
+        """POST : embeddings déterministes (/api/embed), préchauffage (/api/generate), et décision (/api/chat) fabriquée par smart(), avec une latence simulée et parfois du JSON cassé ou une sortie de rôle exprès."""
         body = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0))) or b"{}")
         if self.path == "/api/embed":
             vec = []

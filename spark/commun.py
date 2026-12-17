@@ -12,6 +12,7 @@ ENVELOPPE = T.StructType([
 
 
 def session(nom, **conf):
+    """Crée (ou récupère) la session Spark commune aux deux jobs : nom, fuseau UTC, 16 partitions pour les regroupements, réglages en plus, journal réduit aux avertissements."""
     b = SparkSession.builder.appName(nom).config("spark.sql.session.timeZone", "UTC").config("spark.sql.shuffle.partitions", "16")
     for k, v in conf.items():
         b = b.config(k, v)

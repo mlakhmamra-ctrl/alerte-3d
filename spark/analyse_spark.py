@@ -104,6 +104,7 @@ def table_habitants(ev, runs):
 
 
 def criteres():                                         # une fonction : F.col a besoin d'une session Spark déjà lancée
+    """Les traits de profil utilisés pour regrouper les habitants (seuil, préparation, confirmations, escaliers, personnes à charge, radio, vérification, mobilité) ; c'est une fonction car F.col demande une session Spark déjà lancée."""
     return [
     ("Seuil de risque pour partir", F.when(F.col("threshold") < 45, "a. < 45").when(F.col("threshold") < 55, "b. 45-54")
      .when(F.col("threshold") < 65, "c. 55-64").otherwise("d. >= 65")),
@@ -142,20 +143,24 @@ def table_diffusion(ev, runs):
 
 
 def table_volume(ev):
+    """Nombre d'événements et de runs par type d'événement (vue d'ensemble des données lues)."""
     return ev.groupBy("type").agg(F.count("*").alias("evenements"), F.countDistinct("fichier").alias("runs")).orderBy(F.desc("evenements"))
 
 
 # ---------- rapport Markdown (les tables d'or sont petites : on les rapatrie sur le driver) ----------
 def f1(v, fmt="{:.1f}"):
+    """Formate un nombre pour le rapport (tiret s'il manque)."""
     return "—" if v is None else fmt.format(v)
 
 
 def ms(r, m, fmt="{:.1f}"):
+    """Formate « moyenne ± écart-type » d'une mesure pour le rapport (écart-type seulement s'il y a plusieurs runs)."""
     v, e = r[m], r[m + "_et"]
     return "—" if v is None else (fmt + " ± " + fmt).format(v, e) if e is not None and r["runs"] > 1 else fmt.format(v)
 
 
 def rapport(par_config, par_profil, volume, diffusion, info):
+    """Écrit le rapport Markdown (couche or) : volume lu, indicateurs par configuration, comportements par profil, diffusion des messages."""
     L = ["# Analyse Spark des runs ALERTE 3D", "",
          f"{info['fichiers']} fichiers JSONL lus ({info['mo']:.0f} Mo), {info['evenements']:,} événements, ".replace(",", " ").replace("  ", ", ")   # 1 074 348
          + f"{info['runs']} runs terminés. Spark {info['version']}, {info['coeurs']} cœurs, {info['partitions']} partitions en lecture, "
@@ -186,6 +191,7 @@ def rapport(par_config, par_profil, volume, diffusion, info):
 
 
 def main():
+    """Job batch : lit tous les JSONL des dossiers donnés (bronze), les écrit en Parquet (argent), calcule les tables d'analyse et écrit le rapport (or)."""
     p = argparse.ArgumentParser()
     p.add_argument("dossiers", nargs="*", default=["/data/runs", "/data/etude"])
     p.add_argument("--sortie", default="/data/spark")

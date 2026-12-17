@@ -1,5 +1,5 @@
 """ALERTE 3D — décisions humaines et évacuation collective pendant une crue (fiche ALERTE, thématique ESSAIM).
-Simulation Python : monde (crue, rues, refuges) + N_AGENTS habitants (les 12 de la fiche, dont 4 LLM via Ollama, puis des voisins générés). Tous les événements vont dans Kafka
+Simulation Python : monde (crue, rues, refuges) + N_AGENTS habitants (les 12 de la fiche, dont 4 LLM, puis des voisins générés, dont 16 LLM par défaut ; LLM via Ollama ou une API). Tous les événements vont dans Kafka
 (topic alerte.events) et dans data/runs/<run_id>.jsonl. La passerelle (gateway/) les relaie à Godot.
 Modes : async (chacun à son rythme, latence réelle du LLM comprise) / sync (pas de 30 s simulées, on attend le plus lent)."""
 import asyncio, json, math, os, random, time, uuid
@@ -12,7 +12,9 @@ from profiles import population, extra_llm_ids, apply_overrides, add_batch, CANA
 from rag import RAG
 from world import Flood, Streets, REFUGES, REFUGE_R, BRIDGE, CRUES, heightmap, hm, t_of, ekey, X0, X1, Z0, Z1, CELL, NX, NZ, RIVER_Z, RIVER_W, BED_Y, S as WORLD_SCALE, PASS_X, EXTENDED
 
-def env(k, d): return os.getenv(k, str(d)).split("#")[0].strip()
+def env(k, d):
+    """Lit une variable d'environnement (.env) avec une valeur par défaut, en retirant un éventuel commentaire « # … » en fin de ligne."""
+    return os.getenv(k, str(d)).split("#")[0].strip()
 KAFKA = env("KAFKA", "")                                    # vide = pas de Kafka (tests, lots de runs) : fichier JSONL seulement
 OLLAMA = env("OLLAMA_URL", "http://ollama:11434")          # les API LLM elles-mêmes sont lues par llm.backends_from_env
 N = int(env("N_AGENTS", 12)); MODE = env("MODE", "async"); SCALE = float(env("TIME_SCALE", 1))   # 1 = temps réel : 1 s simulée = 1 s réelle
@@ -56,6 +58,7 @@ def custom():
     except (OSError, ValueError): return {}
 
 def apply_settings(cs):
+    """Applique les réglages enregistrés par la page de gestion des villageois (mode, scénario, crue, vitesse) aux variables globales, en refusant les valeurs invalides."""
     global MODE, SCENARIO, CRUE, PANNE_RESEAU, SCALE
     if cs.get("mode") in ("sync", "async"): MODE = cs["mode"]
     if cs.get("scenario") in PEAK: SCENARIO = cs["scenario"]
@@ -67,34 +70,51 @@ def apply_settings(cs):
 DEFAULTS = {"mode": MODE, "scenario": SCENARIO, "crue": CRUE, "panne_reseau": PANNE_RESEAU, "vitesse": SCALE}   # valeurs de .env, rétablies par « réinitialiser »
 
 def ev_base(typ, agent, data, run="control", seq=0, t_sim=-1):
+    """Construit l'enveloppe commune à tous les événements (contrat alerte.event/1 : schéma, run, numéro, type, heures simulée et réelle, habitant, données)."""
     return {"schema": SCHEMA, "run_id": run, "seq": seq, "type": typ, "t_sim": t_sim, "t_proc": int(time.time() * 1000), "agent": agent, "data": data}
 
 class Bus:
-    def __init__(s): s.p = None
+    """Envoi des événements vers Kafka (topic alerte.events). Sans Kafka (KAFKA vide, lots de runs, tests), les envois sont simplement ignorés."""
+    def __init__(s):
+        """Pas encore de producteur Kafka : il est créé par start()."""
+        s.p = None
     async def start(s):
+        """Ouvre la connexion à Kafka si une adresse est configurée."""
         if KAFKA:
             from aiokafka import AIOKafkaProducer
             s.p = AIOKafkaProducer(bootstrap_servers=KAFKA, linger_ms=5); await s.p.start()
     async def send(s, ev):
+        """Publie un événement en JSON sur Kafka ; la clé est l'identifiant du run, pour garder l'ordre des événements d'un même run."""
         if s.p: await s.p.send(TOPIC, json.dumps(ev, ensure_ascii=False).encode(), key=str(ev["run_id"]).encode())
 
 class Clock:
-    def __init__(s, mode, scale): s.mode, s.scale = mode, scale; s.fixed = s.base = T_START; s.start = time.monotonic(); s.paused_at = None; s.lost = 0.0
+    """Horloge simulée (minutes depuis minuit). En mode sync elle n'avance que lorsque la simulation la fait avancer ; en mode async elle suit le temps réel multiplié par la vitesse, et sait se mettre en pause."""
+    def __init__(s, mode, scale):
+        """Démarre l'horloge à 09:00 (T_START) avec le mode et la vitesse donnés."""
+        s.mode, s.scale = mode, scale; s.fixed = s.base = T_START; s.start = time.monotonic(); s.paused_at = None; s.lost = 0.0
     def now(s):
+        """Heure simulée actuelle, en minutes : fixée par la boucle en sync, calculée depuis le temps réel (moins les pauses) en async."""
         if s.mode == "sync": return s.fixed
         ref = s.paused_at if s.paused_at is not None else time.monotonic()
         return s.base + (ref - s.start - s.lost) * s.scale / 60.0
     def set_scale(s, scale):                  # change la vitesse en cours de run, sans saut de l'horloge simulée
+        """Change la vitesse en cours de run sans faire sauter l'heure simulée (commande + / - de Godot)."""
         s.base = s.now(); s.start = s.paused_at if s.paused_at is not None else time.monotonic(); s.lost = 0.0; s.scale = scale
     def pause(s):
+        """Met l'horloge en pause (commande Pause de Godot)."""
         if s.paused_at is None: s.paused_at = time.monotonic()
     def resume(s):
+        """Reprend après une pause : la durée de la pause est retirée du temps écoulé."""
         if s.paused_at is not None: s.lost += time.monotonic() - s.paused_at; s.paused_at = None
     @property
-    def paused(s): return s.paused_at is not None
+    def paused(s):
+        """Vrai si l'horloge est en pause."""
+        return s.paused_at is not None
 
 class World:
+    """Un run complet : le quartier, la crue, les habitants, les messages, les refuges, les indicateurs, et l'écriture de chaque événement (fichier JSONL, Kafka, PostgreSQL). Un objet World par run."""
     def __init__(s, bus, kb, seed, mode, scenario, pg=None):
+        """Prépare un run : graine du hasard, identifiant, fichier JSONL, horloge, client LLM, quartier, population, refuges, scénario du pont et état initial de tous les compteurs."""
         s.bus, s.kb, s.mode, s.scenario, s.pg = bus, kb, mode, scenario, pg
         s.rng = random.Random(seed); s.seed = seed; s.run = uuid.uuid4().hex[:8]; s.seq = 0
         os.makedirs(RUNS, exist_ok=True); s.file = open(f"{RUNS}/{s.run}.jsonl", "w", encoding="utf-8")
@@ -133,19 +153,23 @@ class World:
 
     # ---------- événements ----------
     async def emit(s, typ, agent=None, **data):
+        """Écrit un événement : numéro de séquence, heure simulée, ligne dans le fichier JSONL, mise à jour des indicateurs, copie dans PostgreSQL et envoi sur Kafka. Toute la sortie de la simulation passe par ici."""
         s.seq += 1; ev = ev_base(typ, agent, data, s.run, s.seq, round(s.t_evt if s.t_evt is not None else s.clock.now(), 3))
         s.file.write(json.dumps(ev, ensure_ascii=False) + "\n"); s.file.flush(); s.ind.feed(ev, full=False)
         if s.pg: s.pg.evenement(ev)
         await s.bus.send(ev)
     def souvenir(s, a, t, text, tags, msg):                      # Agent.remember -> PostgreSQL
+        """Recopie un souvenir d'habitant (Agent.remember) dans PostgreSQL, si la mémoire en base est active."""
         if s.pg: s.pg.souvenir(s.run, a.id, t, text, tags, msg)
 
     async def incident(s, a, kind, detail):
+        """Compte et publie un incident (llm.incident) : réponse illisible, délai dépassé, croyance sans source, danger ignoré…"""
         s.stats.inc += 1; s.stats.kinds[kind] = s.stats.kinds.get(kind, 0) + 1
         await s.emit("llm.incident", a.id if a else None, kind=kind, detail=detail)
 
     # ---------- messages ----------
     async def send(s, a, text, claims, kind, origin, hops=0, parent=None, to=None):
+        """Un habitant envoie un message à ses contacts : choisit le canal de chacun, tire un délai de lecture, dépose le message dans leur boîte, note les destinataires injoignables, enregistre le message (PostgreSQL, souvenirs) et publie agent.say. Un même texte n'est envoyé qu'une fois par habitant."""
         now = s.clock.now(); key = (text, kind)
         if key in a.sent_keys: return
         a.sent_keys.add(key); s.msg_id += 1; mid = f"m{s.msg_id}"; want = [c for c in (to or a.p["contacts"]) if c in s.agents]
@@ -179,6 +203,7 @@ class World:
         return "telephone" if "telephone" in both else "groupe" if "groupe" in both else None
 
     async def network_down(s):
+        """Coupe le réseau mobile (commande ou PANNE_RESEAU) : téléphone et groupe du quartier ne passent plus, seule la voix reste."""
         if not s.network_up: return
         s.network_up = False; await s.emit("network.down", None, at=round(s.clock.now(), 2), canaux=["telephone", "groupe"])
 
@@ -207,6 +232,7 @@ class World:
         for m in walking: m.pace = pace
 
     async def observation_message(s, a, what):
+        """Un habitant à règles prévient ses contacts de ce qu'il a vu (pont fermé, eau près de chez lui), selon sa tendance à relayer. Les agents LLM écrivent eux-mêmes leurs messages."""
         if a.kind != "rule" or a.rng.random() > max(.5, a.p["relay"]): return     # les agents LLM rédigent eux-mêmes au tour suivant
         now = s.clock.now()
         if what == "pont_ferme": txt, cl = f"J'ai vu à {hm(now)} que le Pont Central est fermé, passez par le Passage des Hauteurs.", {"bridge": "ferme", "danger": True, "level": "alerte"}
@@ -237,6 +263,7 @@ class World:
         return {"bridge": "ouvert" if s.bridge_open else "ferme", "danger": t >= s.flood.t_bank, "refuges": acc}
 
     async def bulletin(s, level, t):
+        """Diffuse un bulletin de la mairie (vigilance à 09:00, puis évacuation) à tous les habitants qui le reçoivent, avec l'état réel du pont au moment du bulletin."""
         tr = s.truth(t)
         if level == "vigilance": txt = "Mairie, 09:00 : vigilance crue. La rivière va monter ce matin. Préparez-vous à partir vers un refuge."; cl = {"danger": False, "level": "vigilance"}
         else:
@@ -260,6 +287,7 @@ class World:
         await s.emit("official.bulletin", None, level=level, text=txt, claims=cl, msg_id=mid, to=who_got, canaux=canaux, missed=missed)
 
     async def rumor(s, t, targets=None):
+        """Injecte la rumeur : un message anonyme qui affirme l'inverse de l'état du pont, envoyé à quelques habitants (RUMOR_TO ou tirés au hasard). L'événement rumor dit si elle est vraie ou fausse."""
         claim = "ferme" if s.bridge_open else "ouvert"
         txt = "Le Pont Central est fermé, il ne faut plus passer par là !" if claim == "ferme" else "Le Pont Central est rouvert, c'est le plus rapide !"
         if claim == "ferme" and s.bridge_close_at and s.bridge_close_at <= t + 1: claim_true = True
@@ -274,12 +302,16 @@ class World:
         await s.emit("rumor", None, text=txt, claim=claim, targets=tg, msg_ids=[mid], true=claim_true)
 
     async def close_bridge(s):
+        """Ferme le Pont Central (scénario pont_ferme ou commande de Godot) et publie bridge.closed."""
         if not s.bridge_open: return
         s.bridge_open = False; await s.emit("bridge.closed", None, at=s.clock.now())
 
-    def mairie_knows(s, t): return t >= t_of("09:15") or (s.bridge_close_at and t >= s.bridge_close_at)
+    def mairie_knows(s, t):
+        """Vrai si le poste municipal connaît déjà l'état du pont à l'heure t (dès 09:15, ou dès sa fermeture)."""
+        return t >= t_of("09:15") or (s.bridge_close_at and t >= s.bridge_close_at)
 
     async def verify_done(s, a, t):
+        """Fin de l'appel d'un habitant au poste municipal : réponse selon le réseau et ce que sait la mairie, déposée dans sa boîte et sa mémoire. Un habitant à règles qui découvre une fausse information envoie une correction."""
         a.verify_until = None
         if not s.network_up:
             res, cl = "Pas de réseau : impossible de joindre le poste municipal.", {"level": "vigilance"}
@@ -300,6 +332,7 @@ class World:
                              {"bridge": cl["bridge"], "danger": True, "level": "alerte"}, "correction", origin="mairie", parent=wrong[-1]["id"])
 
     def look_around(s, a, t):
+        """Hauteur d'eau la plus forte que l'habitant voit autour de chez lui (sa maison et les rues à moins de 12 m), à l'heure t."""
         pts = s.near.get((a.x, a.z))                                     # chez soi, on ne bouge pas : les points visibles sont toujours les mêmes
         if pts is None:
             pts = s.near[(a.x, a.z)] = [(a.x, a.z)] + [s.streets.nodes[n] for n in s.streets.nodes
@@ -332,6 +365,7 @@ class World:
             H["level"] = lvl; await s.emit("house.damage", None, house=h, agents=H["ids"], depth=round(d, 2), level=lvl)
 
     async def arrive(s, a, t):
+        """Un habitant atteint son refuge : il entre s'il reste de la place (agent.arrive), sinon il apprend que le refuge est plein (refuge.full) et repart vers un autre."""
         r = a.refuge
         if len(s.occupancy[r]) < REFUGES[r]["cap"]:
             s.occupancy[r].append(a.id); a.state, a.t_arrive = "arrived", t; a.x, a.z = s.streets.nodes[REFUGES[r]["node"]]
@@ -432,6 +466,7 @@ class World:
 
     # ---------- commandes de Godot ----------
     async def command(s, c):
+        """Exécute une commande venue de Godot par Kafka : alerte, rumeur, fermeture du pont, pause, reprise, coupure du réseau, vitesse, ou fin du run pour relancer avec d'autres réglages."""
         t = c.get("type"); now = s.clock.now(); s.last_cmd = c
         await s.bus.send(ev_base("command.ack", None, {"cmd": t, "mode": s.mode, "paused": s.clock.paused}))
         if t == "inject_alert": await s.bulletin("evacuation", now)
@@ -447,12 +482,14 @@ class World:
         elif t in ("restart", "set_mode", "set_scenario", "set_profiles"): s.auto = True; s.stop.set()
 
     async def safe_think(s, a):
+        """Fait réfléchir un habitant ; si son code plante, le run continue et un incident agent_exception est publié."""
         try: await a.think(s, s.retrieve)
         except Exception as ex:
             import traceback; traceback.print_exc()
             await s.incident(a, "agent_exception", repr(ex)[:100])
 
     def wants(s, a, now):
+        """Vrai si l'habitant doit réfléchir maintenant : pas encore à l'abri, pas déjà en train de penser, et nouveau message reçu ou heure de sa prochaine réflexion atteinte (un agent LLM attend au moins LLM_MIN_GAP minutes)."""
         if a.state in ("arrived", "sheltered", "victim") or a.thinking: return False
         if a.kind != "rule" and now < a.last_think + LLM_MIN_GAP: return False   # un agent LLM regroupe les messages reçus dans la minute (file d'attente du LLM)
         return a.dirty or now >= a.next_think
@@ -514,6 +551,7 @@ class World:
         (runs reproductibles : le graphe rend la main entre ses étapes), puis les LLM en parallèle.
         Renvoie False si le run a été arrêté pendant le tour."""
         async def tour():
+            """Mode sync : un tour de décision. Les habitants à règles pensent un par un, puis tous les agents LLM en parallèle ; on attend le plus lent avant d'avancer l'horloge."""
             for a in todo:
                 if a.kind == "rule": await s.safe_think(a)
             await asyncio.gather(*(s.safe_think(a) for a in todo if a.kind != "rule"))
@@ -527,11 +565,13 @@ class World:
     async def run_async(s):
         """Mode async : chaque habitant réfléchit à son rythme (latence réelle du LLM comprise), la physique suit l'horloge."""
         async def physics():
+            """Mode async : fait avancer le monde physique (eau, marche, messages) en continu jusqu'à 10:00."""
             while not s.stop.is_set():
                 now = s.clock.now()
                 if now >= T_END: await s.advance(T_END); s.stop.set(); break
                 await s.advance(now); await asyncio.sleep(.1)
         async def life(a):
+            """Mode async : la vie d'un habitant, qui réfléchit à son propre rythme dès qu'il en a besoin, indépendamment des autres."""
             await asyncio.sleep(a.rng.uniform(0, .5))
             while not s.stop.is_set():
                 if s.wants(a, s.clock.now()) and not s.clock.paused: await s.safe_think(a)
@@ -549,15 +589,19 @@ class World:
                            for a in s.agents.values()]}
 
     async def metrics(s):
+        """Toutes les 3 s en mode async, publie les compteurs techniques (appels LLM, latences, RAG, mémoire) pour le panneau de Godot."""
         while not s.stop.is_set():
             await asyncio.sleep(3)
             await s.emit("metrics", None, **s.stats.snap(), **s.kb.snap(), **s.pgsnap(), llm_inflight=s.llm.inflight)
 
-    def pgsnap(s): return s.pg.snap() if s.pg else {"memoire": "ram"}
+    def pgsnap(s):
+        """Compteurs de la mémoire PostgreSQL, ou « ram » si la base n'est pas utilisée."""
+        return s.pg.snap() if s.pg else {"memoire": "ram"}
 
 TACHES = set()                                                           # tâches de fond qui vivent tout le processus
 
 async def replay(bus):   # E3 : rejeu à l'identique, sans aucun appel LLM
+    """Rejoue un run enregistré (REPLAY_FILE) sur Kafka, au rythme de l'horloge simulée, sans aucun appel au LLM."""
     with open(REPLAY, encoding="utf-8") as f: evs = [json.loads(l) for l in f]
     prev = evs[0]["t_sim"]
     for ev in evs:
@@ -567,6 +611,7 @@ async def replay(bus):   # E3 : rejeu à l'identique, sans aucun appel LLM
     print("rejeu terminé :", REPLAY, flush=True)
 
 async def main():
+    """Point d'entrée : connexion à Kafka, RAG, mémoire PostgreSQL, préchauffage des modèles, lecture des commandes ; puis lot de runs (BATCH) ou runs successifs relancés depuis Godot."""
     global MODE, SCENARIO
     bus = Bus(); await bus.start()
     if REPLAY: await replay(bus); return
@@ -589,6 +634,7 @@ async def main():
         from aiokafka import AIOKafkaConsumer
         cons = AIOKafkaConsumer("alerte.commands", bootstrap_servers=KAFKA, group_id="sim", auto_offset_reset="latest", metadata_max_age_ms=5000); await cons.start()
         async def feed():
+            """Lit les commandes de Godot sur Kafka (topic alerte.commands) et les met dans la file de la simulation."""
             async for m in cons:
                 try: await cmdq.put(json.loads(m.value))
                 except Exception: pass

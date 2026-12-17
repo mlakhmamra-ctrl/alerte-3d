@@ -16,10 +16,12 @@ MOTEUR = {"rule": "règles", "big": "grand LLM", "small": "petit LLM"}
 
 
 def cellule(texte):
+    """Rend un texte sûr dans une case de tableau Markdown (« | » échappé, pas de retour à la ligne)."""
     return str(texte).replace("|", "\\|").replace("\n", " ")
 
 
 def main():
+    """Écrit docs/corpus.md : les documents du quartier (dont les faux), les douze habitants de la fiche et les événements scénarisés."""
     base = [d for d in DOCS if d["id"] not in ETENDU]
     faux = [d for d in DOCS if not d["reliable"]]
     lignes = [

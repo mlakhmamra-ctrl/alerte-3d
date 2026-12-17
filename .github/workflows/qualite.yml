@@ -17,4 +17,5 @@ jobs:
           cache: pip
       - run: pip install -r requirements-dev.txt
       - run: ruff check sim gateway tools spark tests
+      - run: python tools/documenter_code.py --verifier   # chaque fonction doit avoir son explication
       - run: python -m pytest

@@ -19,6 +19,7 @@ EXEMPLE = os.path.join(RACINE, "data", "runs", "exemple_regles_pont_ferme.jsonl"
 
 @pytest.fixture(scope="module")
 def spark(tmp_path_factory):
+    """Une session Spark locale pour les tests, sur un dossier qui ne contient que le run d'exemple."""
     from commun import session
     d = tmp_path_factory.mktemp("runs", numbered=False)
     shutil.copy(EXEMPLE, d)                      # un dossier « runs » (comme data/runs) qui ne contient que le run d'exemple
@@ -29,6 +30,7 @@ def spark(tmp_path_factory):
 
 
 def test_analyse_batch_retrouve_le_bilan_du_run(spark):
+    """Le job batch retrouve le bilan de la simulation sur le run d'exemple : habitants, part au refuge, départ moyen, issues, regroupements et volumes."""
     import analyse_spark as a
     ev = a.lire(spark, [spark.dossier])
     runs = a.table_runs(ev)
@@ -49,6 +51,7 @@ def test_analyse_batch_retrouve_le_bilan_du_run(spark):
 
 
 def test_agregation_du_flux_par_fenetre(spark):
+    """L'agrégation par fenêtre du job streaming retrouve les 12 départs et 11 arrivées du run d'exemple, sans décision LLM, jusqu'à 10:00."""
     from commun import ENVELOPPE
     from flux_spark import agreger
     ev = spark.read.schema(ENVELOPPE).json(spark.dossier)

@@ -24,6 +24,7 @@ CHECKPOINT = os.getenv("CHECKPOINT", "/data/spark/checkpoints")
 
 
 def compte(cond):
+    """Compte les lignes qui vérifient une condition (somme de 1 et de 0), pour les totaux par fenêtre."""
     return F.sum(F.when(cond, 1).otherwise(0))
 
 
@@ -50,6 +51,7 @@ def agreger(ev, fenetre=FENETRE, retard=RETARD):
 
 
 def main():
+    """Job streaming : lit le topic Kafka des événements, calcule les totaux par fenêtre de temps et par run, les publie toutes les 5 s sur Kafka (alerte.spark) et dans la console."""
     spark = session("alerte-flux")
     brut = (spark.readStream.format("kafka").option("kafka.bootstrap.servers", KAFKA).option("subscribe", ENTREE)
             .option("startingOffsets", "latest").option("failOnDataLoss", "false").load())

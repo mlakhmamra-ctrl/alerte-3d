@@ -45,6 +45,7 @@ const BRIDGE_Y := 1.25
 const PASSAGE_Y := 1.0
 
 # ---------- relief ----------
+## Hauteur du sol au point (x, z), lue dans la grille de relief envoyée par la simulation.
 func h_at(x: float, z: float) -> float:
 	if hm.is_empty():
 		return 0.0
@@ -63,6 +64,7 @@ func h_at(x: float, z: float) -> float:
 	var d: float = h[(k + 1) * n + i + 1]
 	return lerp(lerp(a, b, u), lerp(c, d, u), v)
 
+## Hauteur du sol au-delà du quartier simulé : collines douces, la rivière continue.
 func h_ext(x: float, z: float) -> float:   # relief au-delà du quartier simulé : collines douces, la rivière continue
 	var y := h_at(x, z)
 	var ex: float = max(0.0, abs(x) - MX)
@@ -74,6 +76,7 @@ func h_ext(x: float, z: float) -> float:   # relief au-delà du quartier simulé
 	var n := 0.5 + 0.5 * noise_c.noise.get_noise_2d(x * 0.5, z * 0.5)
 	return y + (0.015 * e + 3.0 * smoothstep(0.0, 90.0, e) * n) * r
 
+## Hauteur où marche un habitant (sol, tablier des ponts, parvis surélevé des refuges).
 func walk_y(x: float, z: float) -> float:   # hauteur où marche un habitant (tablier des ponts et parvis compris)
 	for r in refuges:
 		if Vector2(x - r["x"], z - r["z"]).length() < 6.0:
@@ -85,6 +88,7 @@ func walk_y(x: float, z: float) -> float:   # hauteur où marche un habitant (ta
 		return PASSAGE_Y + 0.12 + t * (h_at(PX, RZ - 13.5) - PASSAGE_Y)
 	return h_at(x, z)
 
+## Matière de couleur unie (rugosité, métal, lumière propre), gardée en cache pour ne la créer qu'une fois.
 func mat(c: Color, rough := 0.85, metal := 0.0, emit := 0.0) -> StandardMaterial3D:
 	var key := "%s_%s_%s_%s" % [c.to_html(), rough, metal, emit]
 	if mat_cache.has(key):
@@ -106,6 +110,7 @@ func mat(c: Color, rough := 0.85, metal := 0.0, emit := 0.0) -> StandardMaterial
 	mat_cache[key] = m
 	return m
 
+## Ajoute un pavé à la scène (murs, toits, mobilier…).
 func box(p: Node, size: Vector3, m: Material, pos: Vector3, rot_y := 0.0) -> MeshInstance3D:
 	var mi := MeshInstance3D.new()
 	var b := BoxMesh.new()
@@ -117,6 +122,7 @@ func box(p: Node, size: Vector3, m: Material, pos: Vector3, rot_y := 0.0) -> Mes
 	p.add_child(mi)
 	return mi
 
+## Ajoute un cylindre ou un cône (poteaux, troncs…).
 func cyl(p: Node, r_top: float, r_bot: float, h: float, m: Material, pos: Vector3, seg := 16) -> MeshInstance3D:
 	var mi := MeshInstance3D.new()
 	var c := CylinderMesh.new()
@@ -130,6 +136,7 @@ func cyl(p: Node, r_top: float, r_bot: float, h: float, m: Material, pos: Vector
 	p.add_child(mi)
 	return mi
 
+## Ajoute une sphère (feuillages, lampes…).
 func sph(p: Node, r: float, m: Material, pos: Vector3) -> MeshInstance3D:
 	var mi := MeshInstance3D.new()
 	var s := SphereMesh.new()
@@ -143,6 +150,7 @@ func sph(p: Node, r: float, m: Material, pos: Vector3) -> MeshInstance3D:
 	p.add_child(mi)
 	return mi
 
+## Ajoute une étiquette de texte dans la scène 3D (noms des rues et des refuges).
 func text3d(p: Node, t: String, pos: Vector3, size := 48, col := Color.WHITE, billboard := true) -> Label3D:
 	var l := Label3D.new()
 	l.text = t
@@ -159,12 +167,14 @@ func text3d(p: Node, t: String, pos: Vector3, size := 48, col := Color.WHITE, bi
 	p.add_child(l)
 	return l
 
+## Affiche ou cache toutes les étiquettes de la scène.
 func set_labels_visible(v: bool) -> void:
 	show_labels = v
 	for l in labels:
 		if is_instance_valid(l):
 			l.visible = v
 
+## Texture de bruit (pour l'eau et le sol).
 func _noise(freq: float, seed_: int, normal := false) -> NoiseTexture2D:
 	var n := FastNoiseLite.new()
 	n.frequency = freq
@@ -179,16 +189,19 @@ func _noise(freq: float, seed_: int, normal := false) -> NoiseTexture2D:
 	t.generate_mipmaps = true
 	return t
 
+## Vrai si un rectangle est libre (pas de bâtiment, de rue ni d'arbre), pour placer un décor sans chevauchement.
 func free_spot(x0: float, z0: float, x1: float, z1: float, margin := 0.5) -> bool:
 	for b in blockers:
 		if x1 + margin > b[0] and x0 - margin < b[2] and z1 + margin > b[1] and z0 - margin < b[3]:
 			return false
 	return true
 
+## Réserve un rectangle, pour qu'aucun autre décor ne s'y pose.
 func block(x0: float, z0: float, x1: float, z1: float) -> void:
 	blockers.append([x0, z0, x1, z1])
 
 # ---------- construction ----------
+## Construit tout le quartier à partir de run.start : relief, tranche du diorama, eau, rues, ponts, place, refuges, maisons, arbres, mobilier, faubourgs.
 func build(d: Dictionary) -> void:
 	for c in get_children():
 		c.queue_free()
@@ -237,6 +250,7 @@ func build(d: Dictionary) -> void:
 	_street_furniture()
 	_outskirts()
 
+## Le sol en maillage : fin dans le quartier, plus grossier dans les faubourgs, avec le shader de terrain.
 func _terrain() -> void:
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
@@ -272,6 +286,7 @@ func _terrain() -> void:
 	mi.material_override = terrain_mat
 	add_child(mi)
 
+## Coordonnées des sommets le long d'un axe : 1,25 m dans le quartier, 5 m au-delà.
 func _axis(outer: float, inner: float) -> Array:
 	var v := []
 	for seg in [[-outer, -inner, 5.0], [-inner, inner, 1.25], [inner, outer + 0.01, 5.0]]:
@@ -282,6 +297,7 @@ func _axis(outer: float, inner: float) -> Array:
 	v.append(outer)
 	return v
 
+## Texture pixelisée pour le style « maquette en voxels ».
 func _pixel_texture() -> void:
 	var n := FastNoiseLite.new()
 	n.noise_type = FastNoiseLite.TYPE_VALUE
@@ -297,6 +313,7 @@ func _pixel_texture() -> void:
 	g.set_color(1, Color(1, 1, 1))
 	pix_tex.color_ramp = g
 
+## Les bords du bloc de terrain (couches de terre et de roche), comme une maquette posée dans le ciel.
 func _diorama_sides() -> void:
 	# bords du bloc : couches de terre visibles (herbe, terre, roche), comme une maquette posée dans le ciel
 	var soil := ShaderMaterial.new()
@@ -340,6 +357,7 @@ func _diorama_sides() -> void:
 		w.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		water_ends.append(w)
 
+## Le plan d'eau de la crue, avec son shader animé.
 func _water() -> void:
 	water = MeshInstance3D.new()
 	var pm := PlaneMesh.new()
@@ -386,6 +404,7 @@ func _water() -> void:
 	debris.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(debris)
 
+## Monte ou descend le plan d'eau, et règle l'agitation selon l'orage.
 func set_level(y: float, storm: float) -> void:
 	if water:
 		water.position.y = y
@@ -399,6 +418,7 @@ func set_level(y: float, storm: float) -> void:
 	for fmm in foliage_mats:
 		fmm.set_shader_parameter("wind", 0.35 + storm * 0.9)
 
+## Les cellules de crue de 5 m × 5 m (touche G), colorées selon la hauteur d'eau.
 func _cells(m: Dictionary) -> void:
 	# cellules de crue de 5 m x 5 m (fiche) : couleur selon la profondeur, touche G pour les montrer/cacher
 	cells = MultiMeshInstance3D.new()
@@ -427,6 +447,7 @@ func _cells(m: Dictionary) -> void:
 			mm.set_instance_color(n, Color(0, 0, 0, 0))
 			n += 1
 
+## Met à jour la couleur de chaque cellule de crue avec les hauteurs envoyées par la simulation.
 func set_cells(depths: Array, level: float) -> void:
 	if not cells:
 		return
@@ -443,6 +464,7 @@ func set_cells(depths: Array, level: float) -> void:
 			c.a = 0.26
 			mm.set_instance_color(n, c)
 
+## Dessine un tronçon de rue entre deux points (en morceaux qui suivent le relief).
 func _segment(a: Vector2, b: Vector2, w: float, m: Material, y_off: float, thick := 0.12) -> void:
 	var L := a.distance_to(b)
 	var n := int(max(1, ceil(L / 4.0)))
@@ -455,6 +477,7 @@ func _segment(a: Vector2, b: Vector2, w: float, m: Material, y_off: float, thick
 		var y: float = max(h_at(p0.x, p0.y), h_at(p1.x, p1.y), h_at(mid.x, mid.y))
 		box(self, Vector3(w, thick, L / n + 0.6), m, Vector3(mid.x, y + y_off, mid.y), ang)
 
+## Les rues du plan : chaussée, trottoirs, marquages et noms.
 func _streets() -> void:
 	var asphalt := mat(Color("3a3d42"), 0.75)
 	var walk := mat(Color("9a958c"), 0.9)
@@ -490,6 +513,7 @@ func _streets() -> void:
 		var z1: float = max(a.y, b.y) + w * 0.5 + mg
 		block(x0, z0, x1, z1)
 
+## Le Pont Central et la passerelle du Passage des Hauteurs (avec ses escaliers), et la barrière de fermeture.
 func _bridges() -> void:
 	var stone := mat(Color("8d8a82"), 0.9)
 	var deck := mat(Color("4a4c50"), 0.7)
@@ -540,10 +564,12 @@ func _bridges() -> void:
 		box(w, Vector3(4.5, 0.25, 0.48), stone, Vector3(PX, lerp(PASSAGE_Y, top, t), RZ - 10.0 - t * 3.5))
 	text3d(w, "Passage des Hauteurs (escaliers)", Vector3(PX - 4.5, PASSAGE_Y + 2.4, RZ + 10.0), 34, Color("e6eef5"))
 
+## Montre ou cache la barrière du Pont Central (fermé ou ouvert).
 func set_bridge(open: bool) -> void:
 	if barrier:
 		barrier.visible = not open
 
+## La place centrale et le poste municipal.
 func _place_and_poste() -> void:
 	var paving := mat(Color("b8b0a0"), 0.9)
 	var c := Vector2(2, 13) * S                     # place de 18 x 12 m
@@ -576,6 +602,7 @@ func _place_and_poste() -> void:
 	p.add_child(siren)
 	text3d(p, "Poste municipal", Vector3(0, 6.0, -3.2), 32, Color("f1ead8"))
 
+## Ajoute les fenêtres d'un bâtiment, certaines allumées.
 func _windows(p: Node3D, w: float, d: float, h: float, floors: int, lit := 0.25) -> void:
 	var glass := mat(Color("ffd9a0"), 0.2, 0.0, lit)
 	var dark := mat(Color("2a3340"), 0.15, 0.3)
@@ -588,6 +615,7 @@ func _windows(p: Node3D, w: float, d: float, h: float, floors: int, lit := 0.25)
 			box(p, Vector3(1.1, 1.2, 0.08), m, Vector3(x, y, -d * 0.5 - 0.02))
 			box(p, Vector3(1.1, 1.2, 0.08), m, Vector3(x, y, d * 0.5 + 0.02))
 
+## L'École des Tilleuls (refuge de la rive sud, 7 places).
 func _school() -> void:
 	# École des Tilleuls : 22 x 16 m, 7,5 m de haut, centre (-36, +25)
 	var c := Vector2(-36, 25) * S
@@ -604,6 +632,7 @@ func _school() -> void:
 		var lx := -10.0 + i * 2.2
 		cyl(p, 0.04, 0.04, 1.2, mat(Color("5a6470"), 0.4, 0.6), Vector3(lx, 0.6, -9.0), 6)
 
+## Le Gymnase des Hauteurs (refuge de la rive nord).
 func _gym() -> void:
 	# Gymnase des Hauteurs : 26 x 18 m, 9 m de haut, centre (+30, -25)
 	var c := Vector2(30, -25) * S
@@ -631,6 +660,7 @@ func _gym() -> void:
 
 const REFUGE_COL := {"ecole": Color("3d8bfd"), "gymnase": Color("2fbf71"), "salle": Color("e07a5f"), "eglise": Color("ff8fab"), "college": Color("2ec4b6")}
 
+## Un bâtiment de refuge générique (murs, toit, nom).
 func _hall(c: Vector2, size: Vector3, wall: Color, roof: Color, label: String) -> Node3D:
 	var p := Node3D.new()
 	p.position = Vector3(c.x, h_at(c.x, c.y), c.y)
@@ -642,6 +672,7 @@ func _hall(c: Vector2, size: Vector3, wall: Color, roof: Color, label: String) -
 	block(c.x - size.x * 0.5 - 0.5, c.y - size.z * 0.5 - 0.5, c.x + size.x * 0.5 + 0.5, c.y + size.z * 0.5 + 0.5)
 	return p
 
+## Les trois refuges ajoutés par le monde étendu, chacun à côté de son parvis.
 func _new_refuge_buildings() -> void:
 	# MONDE=etendu : les trois refuges ajoutés, chacun à côté de son parvis (positions du plan × WORLD_SCALE)
 	for r in refuges:
@@ -655,6 +686,7 @@ func _new_refuge_buildings() -> void:
 			"college":                                   # Collège du Plateau : 22 x 14 m, deux étages
 				_hall(Vector2(88, -25) * S, Vector3(22, 8, 14), Color("dfe6ea"), Color("4f5b66"), "COLLÈGE DU PLATEAU")
 
+## Le parvis d'un refuge : zone d'arrivée, places, étiquette du remplissage.
 func _refuge(r: Dictionary) -> void:
 	# parvis surélevé de 1,2 m, zone d'arrivée de 12 m de diamètre, tables de 0,9 m
 	var x: float = r["x"]
@@ -690,6 +722,7 @@ func _refuge(r: Dictionary) -> void:
 	refuge_slots[r["id"]] = [slots, col]
 	block(x - 6.5, z - 6.5, x + 6.5, z + 6.5)
 
+## Met à jour le remplissage affiché d'un refuge (n / places, COMPLET).
 func set_refuge(id: String, n: int, cap: int, name_: String) -> void:
 	if refuge_labels.has(id):
 		refuge_labels[id].text = "%s\n%d / %d%s" % [name_, n, cap, "  COMPLET" if n >= cap else ""]
@@ -702,6 +735,7 @@ func set_refuge(id: String, n: int, cap: int, name_: String) -> void:
 		if refuge_rims.has(id):
 			refuge_rims[id].material_override = mat(Color("ff4d5e") if full else col, 0.3, 0.0, 1.2)
 
+## Une maison (murs, toit, porte, fenêtres), dans le quartier ou dans les faubourgs.
 func _house(x: float, z: float, ang: float, tag := "", outside := false) -> void:
 	var p := Node3D.new()
 	p.position = Vector3(x, h_ext(x, z) if outside else h_at(x, z), z)
@@ -731,12 +765,14 @@ func _house(x: float, z: float, ang: float, tag := "", outside := false) -> void
 	if tag != "":
 		text3d(p, tag, Vector3(0, 7.2, 0), 26, Color(1, 1, 1, 0.55))
 
+## Montre les dégâts d'une maison (inondée, sinistrée) pour tout le foyer.
 func set_damage(ids: Array, lvl: String) -> void:
 	for id in ids:                                 # tout le foyer : une seule maison est construite par foyer
 		var h = house_walls.get(id)
 		if h != null:
 			h[0].albedo_color = h[1].lerp(DAMAGE_COL.get(lvl, h[1]), 0.65)
 
+## La maison de chaque foyer, derrière sa porte et face à sa rue.
 func _houses(agents: Array) -> void:
 	for a in agents:                               # la maison de chaque habitant, derrière sa porte, face à sa rue
 		var hx: float = a["x"]
@@ -779,6 +815,7 @@ func _houses(agents: Array) -> void:
 				else:
 					k += 1.0
 
+## Matière des feuillages, avec le shader qui les fait bouger au vent.
 func _foliage_mat(c: Color) -> ShaderMaterial:
 	var m := ShaderMaterial.new()
 	m.shader = load("res://shaders/foliage.gdshader")
@@ -787,6 +824,7 @@ func _foliage_mat(c: Color) -> ShaderMaterial:
 	foliage_mats.append(m)
 	return m
 
+## Plante des arbres là où il reste de la place.
 func _trees() -> void:
 	var greens := [_foliage_mat(Color("3f6b2f")), _foliage_mat(Color("4d7a35")), _foliage_mat(Color("355c2a")), _foliage_mat(Color("5c8a3a"))]
 	var bark := mat(Color("5a4330"))
@@ -837,6 +875,7 @@ func _trees() -> void:
 		var r := sph(self, rng.randf_range(0.25, 0.7), mat(Color("77746c"), 0.95), Vector3(x, h_at(x, z) - 0.1, z))
 		r.scale = Vector3(1.3, 0.6, 1.0)
 
+## Le mobilier urbain : lampadaires le long des rues.
 func _street_furniture() -> void:
 	var pole := mat(Color("2f3a44"), 0.4, 0.6)
 	var n := 0
@@ -886,11 +925,13 @@ func _street_furniture() -> void:
 			continue
 		cyl(self, 0.3, 0.3, 0.03, mat(Color("2a2a2a"), 0.5, 0.7), Vector3(p.x, h_at(p.x, p.y) + 0.15, p.y), 12)
 
+## Allume plus fort les lampadaires quand l'orage assombrit la scène.
 func set_night(storm: float) -> void:
 	for l in lamps:
 		if l is OmniLight3D:
 			l.light_energy = 0.6 + storm * 0.8
 
+## Fait clignoter la sirène pendant un bulletin et le feu de la barrière quand le pont est fermé.
 func pulse(t: float, bulletin: bool) -> void:
 	if siren:
 		siren.light_energy = (6.0 * abs(sin(t * 7.0))) if bulletin else 0.0
@@ -898,6 +939,7 @@ func pulse(t: float, bulletin: bool) -> void:
 		barrier_light.light_energy = 3.0 * abs(sin(t * 5.0))
 
 # ---------- monde agrandi : faubourgs, routes et bois autour du quartier simulé (décor, les habitants restent dans le quartier) ----------
+## Abscisse du bout ouest ou est d'une rue simulée, pour la prolonger dans les faubourgs.
 func _street_end(z: float, west: bool) -> float:   # x du bout ouest (ou est) d'une rue simulée à la hauteur z
 	var best := 0.0
 	for k in nodes:
@@ -908,6 +950,7 @@ func _street_end(z: float, west: bool) -> float:   # x du bout ouest (ou est) d'
 		best = min(best, x) if west else max(best, x)
 	return best
 
+## Les faubourgs autour du quartier : rues prolongées, maisons et collines, pour que la maquette ne s'arrête pas net.
 func _outskirts() -> void:
 	var asphalt := mat(Color("3a3d42"), 0.75)
 	var qz := 9.0 * S                                  # les rues du quartier se prolongent dans les faubourgs

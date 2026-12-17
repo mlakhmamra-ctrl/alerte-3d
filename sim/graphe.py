@@ -18,6 +18,7 @@ from typing import Annotated, Any, Optional, TypedDict
 from langgraph.graph import END, START, StateGraph
 
 class Etat(TypedDict, total=False):
+    """L'état qui circule entre les nœuds du graphe LangGraph pendant une réflexion : l'habitant, le monde, la recherche RAG, l'heure de l'information, la suite à prendre, les souvenirs retrouvés, la décision et le chemin parcouru dans le graphe."""
     agent: Any                     # l'habitant (sim/agents.py)
     monde: Any                     # la simulation (World, sim/main.py)
     chercher: Any                  # la fonction de RAG du monde
@@ -30,6 +31,7 @@ class Etat(TypedDict, total=False):
     scene: Optional[dict]          # habitant suivi (SCENE) : ce qu'il sait avant de décider, et ce que les règles feraient
 
 async def observer(e):
+    """Nœud « observer » : lit seulement les messages déjà remis à l'heure actuelle (jamais ceux du futur), met à jour l'eau vue et les confirmations, puis choisit la suite : rien à faire, règles, ou LLM."""
     a, w = e["agent"], e["monde"]
     now = w.clock.now()
     a.inbox_read = [m for m in a.inbox if m["t_deliver"] <= now]
@@ -46,17 +48,20 @@ async def observer(e):
     return {"t_info": now, "suite": suite, "chemin": ["observer"], "scene": scene}
 
 async def se_souvenir(e):
+    """Nœud « se_souvenir » (agents LLM) : cherche dans la mémoire et les documents (RAG) ce qui concerne le pont si on en parle dans les derniers messages, sinon la crue et l'évacuation."""
     a = e["agent"]; a.thinking = True
     focus = "pont central fermé ouvert rumeur vérifier" if any(m["claims"].get("bridge") for m in a.inbox_read[-3:]) else "crue évacuation refuge itinéraire"
     return {"r": await e["chercher"](a, focus), "chemin": ["se_souvenir"]}
 
 async def decider(e):
+    """Nœud « decider » : demande sa décision au LLM avec les souvenirs retrouvés ; renvoie None si la réponse est inutilisable, ce qui fera passer par les règles."""
     a = e["agent"]
     try: d = await a.llm_decide(e["monde"], e["t_info"], e["r"])
     finally: a.thinking = False
     return {"decision": d, "decideur": a.kind if d else "rule", "chemin": ["decider"]}
 
 async def croire(e):
+    """Nœud « croire » : recopie dans l'habitant ce que le LLM croit (risque borné à 0-100, pont, danger, refuge)."""
     a, d = e["agent"], e["decision"]
     a.risk = max(0, min(100, d["risk"]))
     if d["bridge"] != a.bridge: a.bridge, a.bridge_cert = d["bridge"], .7
@@ -65,19 +70,26 @@ async def croire(e):
     return {"chemin": ["croire"]}
 
 async def regles(e):
+    """Nœud « regles » : décision par les règles explicites (habitant à règles, ou secours quand le LLM a échoué)."""
     a, w = e["agent"], e["monde"]
     return {"decision": await a.rule_decide(w, w.clock.now()), "decideur": "rule", "chemin": ["regles"]}
 
 async def agir(e):
+    """Nœud « agir » : publie la décision (agent.think, avec sa justification et le chemin dans le graphe) puis l'applique."""
     chemin = e["chemin"] + ["agir"]
     await e["agent"].conclude(e["monde"], e["decision"], e.get("decideur", "rule"), e.get("r"), e["t_info"], chemin, e.get("scene"))
     return {"chemin": ["agir"]}
 
 # Aiguillages en async : une fonction synchrone serait exécutée par LangGraph dans un pool de threads (aller-retour à chaque réflexion)
-async def apres_observer(e): return e["suite"]
-async def apres_decider(e): return "croire" if e.get("decision") else "regles"
+async def apres_observer(e):
+    """Arête conditionnelle après observer : renvoie la suite choisie (fin, regles ou llm)."""
+    return e["suite"]
+async def apres_decider(e):
+    """Arête conditionnelle après decider : croire si le LLM a donné une décision valide, sinon regles."""
+    return "croire" if e.get("decision") else "regles"
 
 def construire():
+    """Construit et compile le graphe LangGraph de décision : observer → (regles) ou (se_souvenir → decider → croire) → agir."""
     g = StateGraph(Etat)
     for nom, f in (("observer", observer), ("se_souvenir", se_souvenir), ("decider", decider), ("croire", croire), ("regles", regles), ("agir", agir)):
         g.add_node(nom, f)

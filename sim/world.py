@@ -8,7 +8,9 @@ from collections import OrderedDict
 # WORLD_SCALE (écart à la fiche si ≠ 1) : écarte rues, maisons, refuges et relief d'un facteur S. Les objets gardent leur taille
 # (rivière de 14 m, ponts de 18 et 24 m, bâtiments, habitants) ; seuls les trajets s'allongent. 1 = dimensions exactes de la fiche.
 S = float(os.getenv("WORLD_SCALE", "1").split("#")[0].strip() or 1)
-def sc(p): return (round(p[0] * S, 2), round(p[1] * S, 2))
+def sc(p):
+    """Applique l'échelle du monde (WORLD_SCALE) à un point (x, z) ; 1 = dimensions exactes de la fiche."""
+    return (round(p[0] * S, 2), round(p[1] * S, 2))
 # MONDE=etendu (défaut) : le quartier de la fiche reste au centre, à l'identique, et on ajoute un quartier Ouest et un quartier Est
 # (rive sud, 240 m de large au lieu de 120), la rue Haute prolongée sur la rive nord et trois refuges de plus. MONDE=fiche : plan exact.
 EXTENDED = os.getenv("MONDE", "etendu").split("#")[0].strip() != "fiche"
@@ -22,8 +24,11 @@ CELL = 5.0                                         # cellules de crue 5 m x 5 m
 NX, NZ = int((X1 - X0) / CELL), int((Z1 - Z0) / CELL)          # 24 x 16 cellules
 
 def t_of(hhmm):                                    # "09:20" -> minutes depuis minuit
+    """Convertit une heure « 09:20 » en minutes depuis minuit (560)."""
     h, m = hhmm.split(":"); return int(h) * 60 + int(m)
-def hm(t): t = max(0.0, t); return f"{int(t // 60):02d}:{int(t % 60):02d}"
+def hm(t):
+    """Convertit des minutes depuis minuit en heure lisible « 09:20 »."""
+    t = max(0.0, t); return f"{int(t // 60):02d}:{int(t % 60):02d}"
 
 @functools.lru_cache(maxsize=1 << 16)                             # le relief ne change pas : même point, même altitude
 def ground(x, z):
@@ -55,10 +60,12 @@ class Flood:
     """Niveau d'eau Y(t). Avant le débordement, la rivière remplit son lit (fond + 0,15 m -> berges à 0 m).
     Ensuite elle déborde sur les Quais (étape 2 de la fiche) et monte jusqu'au pic du scénario, plus ou moins vite selon CRUE."""
     def __init__(s, peak, kind="rapide", t0=540.0):           # 540 = 09:00
+        """Prépare la crue choisie (lente, rapide, éclair) : hauteur du pic, heure du débordement, heure du pic, forme de la montée."""
         c = CRUES.get(kind, CRUES["rapide"]); s.kind = kind if kind in CRUES else "rapide"
         s.peak, s.t0, s.t_bank, s.t_peak, s.k = round(peak * c["mult"], 3), t0, t_of(c["bank"]), t_of(c["peak"]), c["k"]
         s.base = BED_Y + 0.15
     def level(s, t):
+        """Niveau de l'eau à l'heure t : la rivière remplit son lit jusqu'au débordement, puis monte vers le pic de plus en plus lentement."""
         if t <= s.t0: return s.base
         if t <= s.t_bank: return round(s.base * (1 - (t - s.t0) / (s.t_bank - s.t0)), 3)
         u = min(1.0, (t - s.t_bank) / (s.t_peak - s.t_bank))
@@ -67,13 +74,16 @@ class Flood:
         """Vitesse de montée (cm par minute simulée) à l'instant t."""
         return round(max(0.0, s.level(t + .5) - s.level(t - .5)) * 100, 1)
     def info(s):
+        """Description de la crue pour run.start : type, nom, heures du débordement et du pic, hauteur, montée maximale en cm/min."""
         steps = [s.t_bank + 1 + i for i in range(int(s.t_peak - s.t_bank))]      # après le débordement : ce que voient les habitants
         return {"type": s.kind, "nom": CRUES[s.kind]["nom"], "t_bank": s.t_bank, "t_peak": s.t_peak, "peak": s.peak,
                 "rate_max_cm_min": max(s.rate(t) for t in steps)}
     def depth(s, x, z, t):
+        """Hauteur d'eau (m) au point (x, z) à l'heure t : niveau moins hauteur du sol, 0 sur les ponts."""
         if on_crossing(x, z): return 0.0                          # tablier du pont / passerelle : au-dessus de l'eau
         return max(0.0, s.level(t) - ground(x, z))
     def cells(s, t):                                              # profondeur (cm) par cellule, hors lit de la rivière
+        """Hauteur d'eau (cm) de chaque cellule de la carte, hors lit de la rivière, envoyée à Godot dans flood.update."""
         L = s.level(t); out = []
         for k in range(NZ):
             for i in range(NX):
@@ -83,6 +93,7 @@ class Flood:
 
 PASS_X = -40.0 * S                                  # axe du Passage des Hauteurs
 def on_crossing(x, z):
+    """Vrai si le point (x, z) est sur le tablier du Pont Central ou de la passerelle des Hauteurs, au-dessus de l'eau."""
     return (abs(x) <= 2.75 and RIVER_Z - 9 <= z <= RIVER_Z + 9) or (abs(x - PASS_X) <= 2.25 and RIVER_Z - 13.5 <= z <= RIVER_Z + 10.5)
 
 def speed_factor(depth):
@@ -94,6 +105,7 @@ def speed_factor(depth):
     return 0.0
 
 def heightmap(step=2.5):                                          # envoyé à Godot pour construire le terrain
+    """Grille des hauteurs du sol envoyée à Godot dans run.start, pour construire le relief."""
     nx, nz = int((X1 - X0) / step) + 1, int((Z1 - Z0) / step) + 1
     return {"step": step, "nx": nx, "nz": nz, "x0": X0, "z0": Z0,
             "h": [ground(X0 + i * step, Z0 + k * step) for k in range(nz) for i in range(nx)]}
@@ -174,16 +186,21 @@ def zone_refuge(x):
     if not EXTENDED: return "gymnase"
     return "eglise" if x < 0 else "college"
 
-def ekey(a, b): return (a, b) if a < b else (b, a)
+def ekey(a, b):
+    """Clé d'une rue entre deux carrefours, la même dans les deux sens."""
+    return (a, b) if a < b else (b, a)
 
 STAIRS_KEY = ekey(*STAIRS)
 TREES_MAX = 512                                                   # arbres de plus courts chemins gardés en mémoire (LRU)
 
 class Streets:
+    """Le plan des rues en graphe : carrefours, rues, maisons reliées à la rue la plus proche, et calcul du plus court chemin praticable (Dijkstra) en évitant ce qu'on croit coupé."""
     def __init__(s):
+        """Crée le graphe des rues à partir des carrefours et des rues du plan."""
         s.nodes = dict(NODES); s.adj = {}; s.meta = {}; s.trees = OrderedDict(); s.tree_hits = s.tree_miss = 0
         for a, b, w, nm in EDGES: s._link(a, b, w, nm)
     def _link(s, a, b, w=LOCAL, nm="allée"):
+        """Ajoute une rue entre deux carrefours (dans les deux sens), avec sa largeur et son nom ; les chemins mis en cache sont oubliés."""
         (x1, z1), (x2, z2) = s.nodes[a], s.nodes[b]; d = math.hypot(x1 - x2, z1 - z2); k = ekey(a, b)
         s.adj.setdefault(a, []).append((b, d, k)); s.adj.setdefault(b, []).append((a, d, k)); s.meta[k] = (w, nm)
         s.trees.clear()                                           # le réseau change (maisons ajoutées au début) : chemins à recalculer
@@ -231,13 +248,19 @@ class Streets:
         p = [dst]
         while p[-1] != src: p.append(prev[p[-1]])
         return p[::-1], dist[dst]
-    def on_crossing_node(s, n): return n in (*BRIDGE, *STAIRS)       # sur un pont : pas de bâtiment où monter
-    def length(s, p): return sum(math.dist(s.nodes[a], s.nodes[b]) for a, b in zip(p, p[1:])) if p else math.inf
+    def on_crossing_node(s, n):
+        """Vrai si le carrefour est sur un pont ou la passerelle : il n'y a pas de bâtiment où s'abriter."""
+        return n in (*BRIDGE, *STAIRS)       # sur un pont : pas de bâtiment où monter
+    def length(s, p):
+        """Longueur d'un chemin en mètres (infinie s'il n'y a pas de chemin)."""
+        return sum(math.dist(s.nodes[a], s.nodes[b]) for a, b in zip(p, p[1:])) if p else math.inf
     def export(s):
+        """Le plan des rues pour run.start (carrefours et rues), que Godot dessine."""
         return {"nodes": {k: [v[0], v[1]] for k, v in s.nodes.items()},
                 "edges": [[a, b, w, nm] for (a, b), (w, nm) in s.meta.items()]}
 
 def via_of(path):
+    """Dit par où passe un chemin : Pont Central, Passage des Hauteurs, ou sans franchir la rivière."""
     if not path: return "aucun"
     ks = {ekey(a, b) for a, b in zip(path, path[1:])}
     if ekey(*BRIDGE) in ks: return "pont_central"

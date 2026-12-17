@@ -25,9 +25,11 @@ SUIVIS = {"agent.prepare": "se prépare", "agent.depart": "part", "agent.reroute
           "agent.shelter": "s'abrite", "agent.blocked": "bloqué", "agent.victim": "victime"}
 
 def hms(t):
+    """Minutes depuis minuit → « 09:20:30 »."""
     s = round(t * 60); return f"{s // 3600:02d}:{s // 60 % 60:02d}:{s % 60:02d}"
 
 def regles():
+    """Test des causes pour un habitant à règles (A02) : relance le run en changeant un seul trait de son profil et affiche ce qu'il fait à chaque fois."""
     for nom, x in PROFILS.items():
         with tempfile.TemporaryDirectory() as d:
             r = subprocess.run([sys.executable, "-c", LANCEUR, json.dumps(x)], cwd=SIM, env={**os.environ, **REGLAGES, "RUNS_DIR": d},
@@ -39,19 +41,25 @@ def regles():
         print(f"{nom:<32} " + " → ".join(suite), flush=True)
 
 def sans_2019(s, u):
+    """Variante du prompt : retire le souvenir de la crue (fictive) de 2019."""
     return s.replace(" A déjà vécu une crue ; se souvient d'une rue inondée tôt.", ""), "\n".join(l for l in u.split("\n") if "2019" not in l)
 def sans_rumeur(s, u):                                       # le message anonyme, et le souvenir que le RAG en retrouve
+    """Variante du prompt : retire le message anonyme et ce que le RAG en retrouve."""
     return s, "\n".join(l for l in u.split("\n") if "un message anonyme sans source" not in l)
 def sans_echos(textes):
     """Retire les messages (et les souvenirs) dont le texte avait déjà été envoyé par l'habitant lui-même."""
     return lambda s, u: (s, "\n".join(l for l in u.split("\n") if not (l.startswith("- ") and any(f"« {t} »" in l for t in textes))))
 def sans_eau(s, u):
+    """Variante du prompt : l'habitant ne voit pas d'eau près de chez lui."""
     return s, re.sub(r"Observation : .*", "Observation : pas d'eau visible près de toi.", u, count=1)
 def sans_mairie(s, u):
+    """Variante du prompt : retire les messages de la mairie."""
     return s, "\n".join(l for l in u.split("\n") if not (l.startswith("- ") and ("la mairie (bulletin officiel)" in l or "« Mairie," in l)))
 def sans_docs(s, u):
+    """Variante du prompt : retire les documents retrouvés par le RAG."""
     return s, chr(10).join(x for x in u.split(chr(10)) if not x.startswith("- ["))
 def libelles(s, u):
+    """Variante du prompt : les actions sont mieux décrites (préparer, partir, changer d'itinéraire seulement en route)."""
     return s, u.replace("preparer_depart, partir, changer_itineraire,", "preparer_depart (faire ton sac chez toi, puis partir), "
                         "partir (quitter ton domicile maintenant), changer_itineraire (seulement si tu es déjà en route),")
 PROMPTS = {"prompt original": lambda s, u: (s, u), "sans la crue de 2019": sans_2019, "sans la rumeur anonyme": sans_rumeur,
@@ -79,6 +87,7 @@ def demander(httpx, url, corps, tentatives=4):
             if k == tentatives: raise
 
 def llm(essais, run, agent, heures, sortie=None):
+    """Test des causes pour un agent LLM : reconstruit le prompt de chaque décision choisie, l'envoie plusieurs fois au LLM tel quel et avec chaque variante, puis compte les actions et croyances obtenues."""
     import httpx
     sys.path.insert(0, SIM)
     from agents import Agent

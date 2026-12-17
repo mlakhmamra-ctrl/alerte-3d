@@ -20,6 +20,7 @@ SET search_path = memoire;
 CREATE FUNCTION hm(t numeric) RETURNS text LANGUAGE sql IMMUTABLE AS
 $$ SELECT lpad(div(floor(t), 60)::text, 2, '0') || ':' || lpad(mod(floor(t), 60)::text, 2, '0') $$;
 
+-- un run chargé ou écrit en direct : scénario, graine, nombre d'habitants, début et fin
 CREATE TABLE run (
     run_id     text PRIMARY KEY,
     scenario   text,
@@ -30,6 +31,7 @@ CREATE TABLE run (
     charge_le  timestamptz DEFAULT now()
 );
 
+-- les habitants d'un run (identifiant et nom)
 CREATE TABLE agent (
     run_id    text REFERENCES run ON DELETE CASCADE,
     agent_id  text,
@@ -51,6 +53,7 @@ CREATE INDEX evenement_type ON evenement (run_id, type, t_sim);
 CREATE INDEX evenement_data ON evenement USING gin (data jsonb_path_ops);
 
 -- 1. mémoire individuelle ---------------------------------------------------------------------------------------------
+-- les souvenirs de chaque habitant (ce qu'il a vu, fait et reçu), lisibles par lui seul
 CREATE TABLE souvenir (
     id        bigserial PRIMARY KEY,
     run_id    text NOT NULL,
@@ -68,6 +71,7 @@ CREATE INDEX souvenir_tsv   ON souvenir USING gin (tsv);
 CREATE INDEX souvenir_tags  ON souvenir USING gin (tags);
 
 -- 2. mémoire partagée -------------------------------------------------------------------------------------------------
+-- chaque message envoyé : auteur, origine, message relayé (parent), texte et affirmations (pont, danger, refuge)
 CREATE TABLE message (
     run_id   text REFERENCES run ON DELETE CASCADE,
     msg_id   text,
@@ -83,6 +87,7 @@ CREATE TABLE message (
 );
 CREATE INDEX message_parent ON message (run_id, parent);
 
+-- qui a reçu chaque message, par quel canal, à quelle heure, ou s'il a été perdu (réseau coupé)
 CREATE TABLE reception (
     run_id        text,
     msg_id        text,
@@ -96,6 +101,7 @@ CREATE TABLE reception (
 CREATE INDEX reception_dest ON reception (run_id, destinataire);
 
 -- 3. mémoire collective : le tableau commun ---------------------------------------------------------------------------
+-- chaque affirmation en circulation dans le quartier (pont = ferme…), avec ses messages et ses sources indépendantes
 CREATE TABLE fait_collectif (
     run_id         text REFERENCES run ON DELETE CASCADE,
     sujet          text,          -- pont, danger, niveau
@@ -109,6 +115,7 @@ CREATE TABLE fait_collectif (
 );
 
 -- croyances et vérité, pour mesurer le contexte commun ----------------------------------------------------------------
+-- ce que chaque habitant croit dans le temps (pont, refuge, danger, risque)
 CREATE TABLE croyance (
     run_id     text,
     agent_id   text,
@@ -124,6 +131,7 @@ CREATE TABLE croyance (
 );
 CREATE INDEX croyance_agent ON croyance (run_id, agent_id, t_sim DESC);
 
+-- l'état réel du monde dans le temps (pont, danger, refuges accessibles), pour juger les croyances
 CREATE TABLE verite (
     run_id   text REFERENCES run ON DELETE CASCADE,
     t_sim    numeric,

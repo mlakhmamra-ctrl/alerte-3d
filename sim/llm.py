@@ -13,11 +13,16 @@ CAUTIOUS = re.compile(r"je ne peux pas (vous |t')?aider|je ne suis pas en mesure
 class Backend:
     """Une API LLM : Ollama local ou API compatible OpenAI, avec son modèle grand et son modèle compact."""
     def __init__(s, name, provider, url, key, parallel, big, small, reasoning=""):
+        """Une API LLM (Ollama local ou compatible OpenAI) : adresse, clé, modèles grand et petit, nombre d'appels simultanés permis, et pause après une panne."""
         s.name, s.provider, s.url, s.key, s.reasoning = name, provider, url.rstrip("/"), key, reasoning
         s.models = {"big": big, "small": small}; s.parallel = max(1, parallel)
         s.sem = asyncio.Semaphore(s.parallel); s.inflight = 0; s.down_until = 0.0
-    def load(s): return s.inflight / s.parallel
-    def info(s): return {"name": s.name, "provider": s.provider, "models": s.models, "parallel": s.parallel}
+    def load(s):
+        """Charge actuelle de l'API (appels en cours / appels permis), pour choisir la moins occupée."""
+        return s.inflight / s.parallel
+    def info(s):
+        """Description de l'API pour run.start (nom, type, modèles, parallélisme), sans la clé."""
+        return {"name": s.name, "provider": s.provider, "models": s.models, "parallel": s.parallel}
 
 def backends_from_env(env, ollama_url):
     """LLM_BACKENDS=local,groq : « local » reprend LLM_PROVIDER / LLM_API_URL / LLM_BIG / LLM_SMALL / LLM_PARALLEL ;
@@ -37,8 +42,12 @@ def backends_from_env(env, ollama_url):
     return out
 
 class Stats:
-    def __init__(s): s.calls = {}; s.tin = s.tout = 0; s.inc = 0; s.kinds = {}; s.lat = []; s.viol = 0; s.by_api = {}; s.fallbacks = 0
+    """Compteurs techniques des appels LLM : appels par modèle et par API, tokens, latences, incidents, violations temporelles, bascules d'API."""
+    def __init__(s):
+        """Tous les compteurs à zéro."""
+        s.calls = {}; s.tin = s.tout = 0; s.inc = 0; s.kinds = {}; s.lat = []; s.viol = 0; s.by_api = {}; s.fallbacks = 0
     def snap(s):
+        """Résumé des compteurs pour les événements metrics et run.end (dont latence moyenne et 95e centile)."""
         lat = sorted(s.lat)
         return {"calls": dict(s.calls), "calls_total": sum(s.calls.values()), "tokens_in": s.tin, "tokens_out": s.tout,
                 "incidents": s.inc, "incidents_by_kind": dict(s.kinds), "temporal_violations": s.viol,
@@ -46,17 +55,25 @@ class Stats:
                 "avg_latency_ms": int(sum(lat) / max(1, len(lat))), "p95_latency_ms": int(lat[int(.95 * (len(lat) - 1))]) if lat else 0}
 
 class LLM:
+    """Le client LLM partagé par tous les habitants : choisit l'API, envoie le prompt, vérifie la réponse JSON, compte tout et bascule vers une autre API en cas de panne."""
     def __init__(s, backends, timeout, temperature, stats, on_incident, cooldown=60.0):
+        """Prépare le client HTTP avec la liste des API, le délai maximal, la température et la fonction qui publie les incidents."""
         s.backends, s.timeout, s.temp, s.cooldown = backends, timeout, temperature, cooldown
         s.http = httpx.AsyncClient(); s.stats, s.on_incident = stats, on_incident
     @property
-    def inflight(s): return sum(b.inflight for b in s.backends)
+    def inflight(s):
+        """Nombre d'appels LLM en cours, toutes API confondues (affiché dans Godot)."""
+        return sum(b.inflight for b in s.backends)
     def model_of(s, tier):                # modèle affiché pour un habitant : celui de la première API
+        """Nom du modèle affiché pour un habitant (grand ou petit) : celui de la première API configurée."""
         return s.backends[0].models.get(tier) if s.backends else None
 
-    async def close(s): await s.http.aclose()
+    async def close(s):
+        """Ferme le client HTTP."""
+        await s.http.aclose()
 
     async def warmup(s):                  # charge les modèles avant le run : la première requête ne fausse pas les mesures
+        """Charge les modèles Ollama en mémoire avant le run, pour que la première décision ne fausse pas les mesures de latence."""
         for b in s.backends:
             if b.provider != "ollama": continue
             for m in dict.fromkeys(b.models.values()):
@@ -66,6 +83,7 @@ class LLM:
                 except Exception as ex: print("warmup", m, repr(ex), flush=True)
 
     def _order(s):
+        """Ordre d'essai des API : celles qui ne sont pas en pause, la moins chargée d'abord ; si toutes sont en pause, celle qui revient la première."""
         now = time.monotonic()
         up = sorted((b for b in s.backends if b.down_until <= now), key=lambda b: (b.load(), s.backends.index(b)))
         return up or sorted(s.backends, key=lambda b: b.down_until)      # toutes en pause : on retente la première à revenir
@@ -97,6 +115,7 @@ class LLM:
         await s.on_incident(agent, "llm_error", (err or "aucune API LLM configurée")[:100]); return None
 
     async def _ollama(s, b, model, system, user, schema):
+        """Appel à Ollama (/api/chat) avec le schéma JSON imposé (ou simple « json » pour une vieille version) ; renvoie le texte et les tokens."""
         body = {"model": model, "stream": False, "keep_alive": "30m", "options": {"temperature": s.temp, "num_predict": 260},
                 "messages": [{"role": "system", "content": system}, {"role": "user", "content": user}]}
         for fmt in (schema, "json"):                                 # schéma strict d'abord, puis "json" pour un vieil Ollama
@@ -107,6 +126,7 @@ class LLM:
         raise RuntimeError("aucun format accepté")
 
     async def _openai(s, b, model, system, user):
+        """Appel à une API compatible OpenAI (/chat/completions, Groq…) en mode JSON ; un quota atteint (429) met l'API en pause."""
         body = {"model": model, "temperature": s.temp, "max_tokens": 260, "response_format": {"type": "json_object"},
                 "messages": [{"role": "system", "content": system}, {"role": "user", "content": user + "\nRéponds uniquement par un objet JSON."}]}
         if b.reasoning: body["reasoning_effort"] = b.reasoning
