@@ -337,14 +337,35 @@ Détails : [spark.md](spark.md).
 
 Tests à trois niveaux (unitaires, non-régression par empreinte SHA-256 de tous les événements, chaîne LLM complète avec le faux Ollama), plus les jobs Spark ; analyse statique avec ruff ; intégration continue à chaque push ([.github/workflows/qualite.yml](../.github/workflows/qualite.yml)). Détails : [genie_logiciel.md](genie_logiciel.md).
 
-## 11. Limites
+## 11. Limites rencontrées et ce que nous avons fait
+
+Chaque limite ci-dessous a été **constatée** dans les runs, les vidéos ou les tests. Pour chacune : ce que nous avons
+fait, et ce qui reste. Le détail chiffré est dans [bilan_problemes.md](bilan_problemes.md).
+
+### 11.1 Les limites corrigées ou contenues
+
+| limite rencontrée | constat | ce que nous avons fait | état |
+| --- | --- | --- | --- |
+| **Réponses du LLM inutilisables** | sur 97 runs avec de vrais LLM : 181 réponses illisibles, 118 invalides, 50 délais dépassés, 8 sorties de rôle (« en tant qu'IA… ») | réponse en JSON avec un schéma imposé ; détection des sorties de rôle ; chaque échec trace un `llm.incident` et l'habitant repasse sur ses règles pour ce tour (nœud `regles` du graphe LangGraph) ; bascule vers une autre API si l'une tombe | **contenu** : aucun incident n'arrête la simulation ; la qualité du LLM reste inégale |
+| **Le LLM connaît ce qu'il ne devrait pas savoir** | risque qu'un habitant « sache » la fermeture du pont avant d'avoir reçu l'information | le prompt ne contient que les messages déjà arrivés à son heure simulée (C6) ; une croyance sans aucune source est signalée (`unsupported_belief`, 600 cas) | **contenu** : signalé et compté, la décision est gardée |
+| **Actions sans effet** | « changer d'itinéraire » choisi par un habitant encore chez lui : environ une décision LLM sur trois | le code ignore l'action impossible sans erreur, et l'outil d'explication la marque « ⚠️ Action sans effet » ; une meilleure description des actions dans le prompt fait passer ce choix de 8-9 essais sur 10 à 0-1 ([scene_rumeur.md](scenes/scene_rumeur.md)) | **partiel** : la nouvelle formulation est testée, pas encore appliquée (ce serait une nouvelle expérience) |
+| **L'eau monte, l'agent dit « pas de danger »** | 65 décisions LLM avec 30 cm d'eau ou plus et « pas de danger imminent » dans la scène à 100 (section 6.4) | garde-fou `danger_ignored` : un incident est publié et compté dans `run.end` ; testé dans `tests/test_unitaires.py` | **signalé**, la décision n'est pas forcée (pour garder les runs comparables) |
+| **Une croyance fausse restait sans conséquence** | « 39 au refuge, 0 victime, personne en danger » : un habitant qui ne croyait pas au danger faisait demi-tour dès 20 cm et trouvait toujours un étage | `REGLES_EAU=realiste` (par défaut) : qui ne croit pas au danger s'avance jusqu'à 40 cm, 30 % des abris de fortune sont de plain-pied, 10 % de téméraires ; nouvel indicateur `exposed` (section 6.5) | **corrigé** ; `REGLES_EAU=prudent` redonne l'ancien comportement |
+| **Lenteur des LLM** | médiane des latences moyennes : environ 28 s par décision | mode asynchrone par défaut (la lenteur coûte du temps à l'habitant, pas à la simulation) ; LLM pour 20 habitants seulement, règles pour les 80 autres ; petit modèle `qwen2.5:0.5b` à côté du 7b | **atténué** |
+| **Carte graphique pas toujours utilisée** | sans option, les LLM tournent sur le processeur | vérification avec `ollama ps` et `nvidia-smi` : 100 % GPU pour les deux modèles avec `lancer.bat gpu` (section 8) ; documenté dans le README | **corrigé** (à condition de lancer avec `gpu` ou `demo`) |
+| **Godot : affichage trompeur** | « chez soi (étage) » affiché pour un habitant abrité ailleurs ; en sortant de la vue à la première personne, la caméra traversait les murs | libellé « à l'abri hors refuge » ; caméra replacée directement derrière l'habitant (`godot/main.gd`) ; caméra du rejeu qui sautait jusqu'au refuge corrigée (`tools/suivi.py`) | **corrigé** |
+| **Spark** | saturation de la mémoire ; sous Windows, lecture impossible sans les outils Hadoop | traitement revu (797 Mo en 95 s) ; jobs lancés dans Docker (`scripts/spark.bat`) | **corrigé** / **contourné** sous Windows |
+| **Ambiguïté sur la « crue de 2019 »** | le corpus cite une crue passée, qui pouvait passer pour un fait réel | le rapport précise qu'il s'agit d'une crue **fictive** du quartier, inventée pour le corpus | **corrigé** |
+| **Démo non reproductible** | la démo PostgreSQL à 100 habitants chargeait un run absent du dépôt ; un fichier SQL en double | la démo utilise `scene_rumeur_100.jsonl`, versionné ; doublon supprimé ; chaque fichier est justifié dans [guide_des_fichiers.md](guide_des_fichiers.md) | **corrigé** |
+| **Changement de comportement non voulu** | une modification du code pouvait changer les résultats sans qu'on le voie | test de reproductibilité bit à bit (empreintes des runs à règles) et intégration continue à chaque push | **en place** |
+
+### 11.2 Les limites qui restent
 
 - **Comparaisons LLM encore petites.** L'étude des paramètres porte sur des agents à règles. Les scènes avec LLM sont des runs uniques : elles **décrivent** ce qui s'est passé, elles ne prouvent pas de cause. Les comparaisons contrôlées règles / LLM, grand / petit modèle et sync / async restent à faire.
-- **Contexte commun moyen.** Son calcul peut s'arrêter avant 10:00 ; certaines moyennes publiées sont donc à recalculer ([bilan_problemes.md](bilan_problemes.md), partie 5).
+- **Contexte commun moyen.** Son calcul peut s'arrêter avant 10:00 (au dernier événement qui met à jour les indicateurs) ; certaines moyennes publiées sont donc à recalculer ([bilan_problemes.md](bilan_problemes.md), partie 5).
 - **Information cachée dans les messages.** Un message transporte une donnée (« pont fermé ») que son texte ne dit pas toujours, et les agents à règles l'utilisent. À corriger dans une nouvelle version, puis refaire l'expérience.
-- **Croyance sur le danger non vérifiée.** Un agent LLM peut voir 30 cm d'eau ou plus et répondre « pas de danger imminent » : 65 décisions dans la scène à 100 habitants (section 6.4). Le garde-fou `danger_ignored` le signale, sans corriger la décision ; depuis le 17/12/2026, cette croyance a une conséquence sur le comportement (section 6.5).
-- **Valeurs de maquette.** Les seuils de danger et de dégâts sont des ordres de grandeur, pas des données réelles.
-  L'étude de sensibilité montre que l'évacuation n'en dépend pas, mais le nombre exact de victimes, si.
+- **Croyance sur le danger non corrigée.** Le garde-fou `danger_ignored` signale l'incohérence mais garde la décision du LLM ; la variante qui force la croyance « danger » n'a pas été testée.
+- **Valeurs de maquette.** Les seuils de danger et de dégâts, et les réflexes face à l'eau, sont des ordres de grandeur, pas des données réelles. L'étude de sensibilité montre que l'évacuation n'en dépend pas, mais le nombre exact de victimes, si. Les chiffres de l'étude des paramètres datent d'avant `REGLES_EAU=realiste`.
 - **Énergie** non mesurée ; **latence de Kafka** non mesurée.
 
 ## 12. Reproduire
