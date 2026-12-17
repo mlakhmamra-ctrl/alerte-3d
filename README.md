@@ -3,8 +3,7 @@
 > **Vidéo du scénario (3 à 5 min) : _lien à ajouter_**
 > _Préciser ici si elle est filmée pendant un run réel ou pendant le rejeu d'un run enregistré._
 
-Projet « Mondes Vivants » (5A IABD, thématique ESSAIM). Pendant une crue, les habitants d'un quartier fictif, Rive-Claire, reçoivent des alertes de la mairie, des rumeurs et des messages de leurs voisins. Sans chef, chacun doit décider **quand partir, par où, et vers quel refuge**. Une partie d'entre eux raisonne avec un **LLM**, les autressuivent des **règles explicites**. Chaque décision suit un graphe **LangGraph**, la mémoire et le RAG des habitants
-sont dans **PostgreSQL**, tout passe par **Kafka**, et la scène 3D est dans **Godot**.
+Projet « Mondes Vivants » (5A IABD, thématique ESSAIM). Pendant une crue, les habitants d'un quartier fictif, Rive-Claire, reçoivent des alertes de la mairie, des rumeurs et des messages de leurs voisins. Sans chef, chacun doit décider **quand partir, par où, et vers quel refuge**. Une partie d'entre eux raisonne avec un **LLM**, les autres suivent des **règles explicites**. Chaque décision suit un graphe **LangGraph**, la mémoire et le RAG des habitants sont dans **PostgreSQL**, tout passe par **Kafka**, et la scène 3D est dans **Godot**.
 
 ## Livrables du rendu
 
@@ -14,6 +13,7 @@ sont dans **PostgreSQL**, tout passe par **Kafka**, et la scène 3D est dans **G
 | schéma de l'architecture (composants, flux, stockage)           | [docs/architecture.md, section 2](docs/architecture.md#2-schéma-général)                                                                        |
 | justification des choix techniques (options, décision, mesures) | [docs/architecture.md, section 3](docs/architecture.md#3-les-choix-techniques--options-décision-mesures)                                          |
 | contrat d'événements (topics et schémas des messages)         | [docs/evenements.md](docs/evenements.md)                                                                                                           |
+| diagrammes UML, un par technologie                               | [docs/uml.md](docs/uml.md)                                                                                                                         |
 | corpus fictif du monde                                           | [docs/corpus.md](docs/corpus.md) (généré depuis [sim/corpus.py](sim/corpus.py) et [sim/profiles.py](sim/profiles.py))                             |
 | runs enregistrés, rejouables sans LLM                           | [data/runs/](data/runs/) : voir [Rejouer un run sans LLM](#rejouer-un-run-sans-llm)                                                                 |
 | rapport technique                                                | [docs/rapport_technique.md](docs/rapport_technique.md)                                                                                             |
@@ -37,8 +37,7 @@ sont dans **PostgreSQL**, tout passe par **Kafka**, et la scène 3D est dans **G
 - **Godot 4.3 ou plus récent**, version standard (pas .NET), pour la scène 3D.
 - **Python 3.12** seulement pour les outils lancés hors Docker (rejeu expliqué dans Godot, analyses, tests) :
   `pip install -r requirements-dev.txt`.
-- Facultatif : une **carte NVIDIA** (8 Go de mémoire vidéo conseillés) pour des LLM rapides. Sans elle, tout tourne sur
-  le processeur, plus lentement, ou avec des API distantes.
+- Facultatif : une **carte NVIDIA** (8 Go de mémoire vidéo conseillés) pour des LLM rapides. Sans elle, tout tourne sur le processeur, plus lentement, ou avec des API distantes.
 
 ## Lancer
 
@@ -93,8 +92,7 @@ LLM_BIG=qwen2.5:3b
 | `MEMOIRE`                 | `postgres` (repli automatique en RAM) ou `ram`                                                                                                  | `postgres`                     |
 | `SEED`                    | graine du hasard                                                                                                                                    | `1`                            |
 
-Quel modèle selon la machine : [docs/architecture.md, section 5](docs/architecture.md#5-quel-llm-choisir). Le mode et la
-vitesse se changent aussi en direct depuis Godot.
+Quel modèle selon la machine : [docs/architecture.md, section 5](docs/architecture.md#5-quel-llm-choisir). Le mode et la vitesse se changent aussi en direct depuis Godot.
 
 ## Rejouer un run sans LLM
 
@@ -118,8 +116,7 @@ Deux façons de rejouer, sans aucun appel à un LLM :
 
 Le quartier est une maquette suspendue ; les textes sont dans les panneaux autour de la scène (touche **I** pour les masquer).
 Gilet = état de l'habitant (gris chez soi, orange prépare son départ, blanc en route, rouge bloqué, vert à l'abri),
-orbe au-dessus de la tête = agent LLM, impulsions entre habitants = messages. **Clic sur un habitant** : profil,
-croyances, dernière décision et sa justification, documents retrouvés, journal de mémoire.
+orbe au-dessus de la tête = agent LLM, impulsions entre habitants = messages. **Clic sur un habitant** : profil, croyances, dernière décision et sa justification, documents retrouvés, journal de mémoire.
 
 **Injecter un événement en direct** : **A** alerte · **U** rumeur · **B** fermer le pont · **K** couper le réseau.
 Autres touches : **Espace** pause · **R** relancer · **+ / −** vitesse du temps · **V** vue à la première personne ·
@@ -127,13 +124,11 @@ Autres touches : **Espace** pause · **R** relancer · **+ / −** vitesse du te
 
 ## Analyser
 
-- **Application d'analyse** (`scripts/analyse.bat`) : bilan d'un run, rejeu sur la carte, suivi de chaque habitant,
-  comparaison de plusieurs runs et effet des paramètres. Tout reste dans le navigateur.
+- **Application d'analyse** (`scripts/analyse.bat`) : bilan d'un run, rejeu sur la carte, suivi de chaque habitant, comparaison de plusieurs runs et effet des paramètres. Tout reste dans le navigateur.
 - **Expliquer une scène** : `SCENE=A04,A06` dans `.env`, puis `python tools/expliquer_scene.py data/runs/<run>.jsonl A04`
   ([docs/scene.md](docs/scene.md)).
 - **Étude des paramètres** : `python tools/etude_parametres.py run`, puis `rapport`.
-- **Spark** : `scripts/spark.bat batch` (analyse de tous les runs, Parquet et rapport) ou `scripts/spark.bat flux`
-  (agrégats en direct sur Kafka) ([docs/spark.md](docs/spark.md)).
+- **Spark** : `scripts/spark.bat batch` (analyse de tous les runs, Parquet et rapport) ou `scripts/spark.bat flux`(agrégats en direct sur Kafka) ([docs/spark.md](docs/spark.md)).
 - **PostgreSQL** : `scripts/postgres.bat` ouvre psql sur la mémoire des habitants, avec les démos
   ([docs/memoire_postgresql.md](docs/memoire_postgresql.md)).
 - **Tests** : `pip install -r requirements-dev.txt`, puis `python -m pytest`.
@@ -169,17 +164,18 @@ Le rôle de chaque fichier : [docs/guide_des_fichiers.md](docs/guide_des_fichier
 
 ## Documentation
 
-| document                                                                                                           | sujet                                                                                          |
-| ------------------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------- |
-| [rapport_technique.md](docs/rapport_technique.md)                                                                   | **le rapport** : question, architecture, choix, agents, indicateurs, résultats, limites |
-| [architecture.md](docs/architecture.md)                                                                             | schéma, choix techniques justifiés, agents, modèle de temps, stockage, exigences couvertes  |
-| [evenements.md](docs/evenements.md)                                                                                 | contrat des événements Kafka                                                                 |
-| [corpus.md](docs/corpus.md)                                                                                         | le monde fictif : documents, habitants, événements scénarisés                              |
-| [analyse_parametres.md](docs/analyse_parametres.md)                                                                 | étude des paramètres et des comportements (105 runs)                                         |
-| [scenes/scene_rumeur.md](docs/scenes/scene_rumeur.md), [scenes/scene_rumeur_100.md](docs/scenes/scene_rumeur_100.md) | les scènes de la rumeur, à 30 et à 100 habitants                                            |
-| [scene.md](docs/scene.md)                                                                                           | enregistrer une scène et expliquer chaque décision d'un habitant                             |
-| [bilan_problemes.md](docs/bilan_problemes.md)                                                                       | problèmes rencontrés, corrections et limites                                                 |
-| [memoire_postgresql.md](docs/memoire_postgresql.md)                                                                 | la mémoire des habitants dans PostgreSQL, et la démo                                         |
-| [spark.md](docs/spark.md)                                                                                           | Spark en lot et en flux                                                                        |
-| [genie_logiciel.md](docs/genie_logiciel.md)                                                                         | tests, intégration continue, qualité                                                         |
-| [guide_des_fichiers.md](docs/guide_des_fichiers.md)                                                                 | le rôle de chaque dossier et fichier                                                          |
+| document                                                                                                           | sujet                                                                                              |
+| ------------------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------- |
+| [rapport_technique.md](docs/rapport_technique.md)                                                                   | **le rapport** : question, architecture, choix, agents, indicateurs, résultats, limites     |
+| [architecture.md](docs/architecture.md)                                                                             | schéma, choix techniques justifiés, agents, modèle de temps, stockage, exigences couvertes      |
+| [evenements.md](docs/evenements.md)                                                                                 | contrat des événements Kafka                                                                     |
+| [uml.md](docs/uml.md)                                                                                               | diagrammes UML par technologie : déploiement, composants, classes, états, séquences, activités |
+| [corpus.md](docs/corpus.md)                                                                                         | le monde fictif : documents, habitants, événements scénarisés                                  |
+| [analyse_parametres.md](docs/analyse_parametres.md)                                                                 | étude des paramètres et des comportements (105 runs)                                             |
+| [scenes/scene_rumeur.md](docs/scenes/scene_rumeur.md), [scenes/scene_rumeur_100.md](docs/scenes/scene_rumeur_100.md) | les scènes de la rumeur, à 30 et à 100 habitants                                                |
+| [scene.md](docs/scene.md)                                                                                           | enregistrer une scène et expliquer chaque décision d'un habitant                                 |
+| [bilan_problemes.md](docs/bilan_problemes.md)                                                                       | problèmes rencontrés, corrections et limites                                                     |
+| [memoire_postgresql.md](docs/memoire_postgresql.md)                                                                 | la mémoire des habitants dans PostgreSQL, et la démo                                             |
+| [spark.md](docs/spark.md)                                                                                           | Spark en lot et en flux                                                                            |
+| [genie_logiciel.md](docs/genie_logiciel.md)                                                                         | tests, intégration continue, qualité                                                             |
+| [guide_des_fichiers.md](docs/guide_des_fichiers.md)                                                                 | le rôle de chaque dossier et fichier                                                              |
