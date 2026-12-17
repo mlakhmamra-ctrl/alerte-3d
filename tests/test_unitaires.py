@@ -8,6 +8,7 @@ import pytest
 import world
 from conftest import RACINE
 from indicators import Indicators
+import agents
 from agents import danger_ignore
 from llm import CAUTIOUS, DRIFT
 from profiles import FICHE, add_batch, apply_overrides, extra_llm_ids, population
@@ -139,6 +140,14 @@ def test_relais_de_rumeur_compte_jusqu_a_la_correction():
     assert out["rumor_relays_before_correction"] == 2 and out["rumor_corrected"]
 
 
+def test_en_danger_compte_ceux_qui_s_en_sont_sortis():
+    ind = Indicators()
+    ind.feed(ev("run.start", n_agents=2, refuges=[], agents=[]))
+    ind.feed(ev("agent.distress", "A01", reason="dehors dans 31 cm d'eau", depth=0.31))
+    out = ind.feed(ev("agent.distress_end", "A01"))
+    assert out["distress"] == 0 and out["exposed"] == 1
+
+
 # ---------- RAG lexical ----------
 def test_normalisation():
     assert stem("inondations") == "inond"
@@ -173,6 +182,43 @@ def test_posture_d_assistant_detectee():
 ])
 def test_danger_ignore_signale(danger, eau, signale):
     assert danger_ignore(danger, eau) is signale
+
+
+# ---------- réflexes face à l'eau ----------
+def habitant(id_="A01", danger=False):
+    a = agents.Agent.__new__(agents.Agent)
+    a.id, a.danger, a.node, a.state, a.going_home = id_, danger, "N1", "walking", True
+    a.temeraire = agents.REGLES_EAU == "realiste" and agents.trait(id_ + ":temeraire", agents.TEMERAIRE_PCT)
+    return a
+
+
+def test_qui_ne_croit_pas_au_danger_entre_plus_loin_dans_l_eau(monkeypatch):
+    monkeypatch.setattr(agents, "REGLES_EAU", "realiste")
+    prudent = next(i for i in range(1, 100) if not agents.trait(f"A{i:02d}:temeraire", agents.TEMERAIRE_PCT))
+    assert habitant(f"A{prudent:02d}", danger=True).water_limits() == (agents.SAFE_DEPTH, agents.DANGER_DEPTH)
+    assert habitant(f"A{prudent:02d}", danger=False).water_limits() == (agents.DENIAL_DEPTH, agents.DENIAL_SHELTER)
+
+
+def test_temeraire_entre_dans_l_eau_meme_en_croyant_au_danger(monkeypatch):
+    monkeypatch.setattr(agents, "REGLES_EAU", "realiste")
+    ids = [f"A{i:02d}" for i in range(1, 101)]
+    temeraires = [i for i in ids if agents.trait(i + ":temeraire", agents.TEMERAIRE_PCT)]
+    assert 3 <= len(temeraires) <= 20                                # environ 10 % des habitants
+    assert habitant(temeraires[0], danger=True).water_limits() == (agents.DENIAL_DEPTH, agents.DENIAL_SHELTER)
+
+
+def test_reflexes_prudents_comme_avant(monkeypatch):
+    monkeypatch.setattr(agents, "REGLES_EAU", "prudent")
+    a = habitant(danger=False)
+    assert a.water_limits() == (agents.SAFE_DEPTH, agents.DANGER_DEPTH)
+    assert a.shelter_nearby() == "" and not a.flat_shelter and a.state == "sheltered"
+
+
+def test_batiment_de_plain_pied_tirage_fixe(monkeypatch):
+    monkeypatch.setattr(agents, "REGLES_EAU", "realiste")
+    tirages = [habitant(f"A{i:02d}").shelter_nearby() != "" for i in range(1, 101)]
+    assert tirages == [habitant(f"A{i:02d}").shelter_nearby() != "" for i in range(1, 101)]   # même résultat à chaque run
+    assert 15 <= sum(tirages) <= 45                                  # environ 30 % des bâtiments
 
 
 # ---------- contrat d'événements (passerelle) ----------

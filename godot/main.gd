@@ -34,9 +34,11 @@ var focus := Vector3(-4, 0, 4)
 var dragging := 0
 var sel := ""
 var follow := false
+var follow_dist := 30.0              # distance de la caméra en vue suivie (F) ; la molette la change
 var fpv := false                    # vue à la première personne de l'habitant sélectionné (touche V)
 var fpv_look := Vector2.ZERO        # regard libre en vue subjective (clic droit + glisser) : écart de lacet, tangage
 var fpv_hidden := ""                # habitant dont on masque le corps (la caméra est dans sa tête)
+var fpv_was := false                # on sort de la vue subjective : la caméra se replace d'un coup (sans traverser les murs)
 var fpv_panel: PanelContainer
 var fpv_lbl := RichTextLabel.new()
 var suivi := ""                     # --suivre=A04 : on suit un seul habitant, et on n'affiche que ce qu'il voit et sait
@@ -805,8 +807,10 @@ func _unhandled_input(e: InputEvent) -> void:
 	if e is InputEventMouseButton:
 		if e.button_index == MOUSE_BUTTON_WHEEL_UP and e.pressed:
 			dist = max(8.0, dist * 0.9)
+			if follow: follow_dist = max(8.0, follow_dist * 0.9)
 		elif e.button_index == MOUSE_BUTTON_WHEEL_DOWN and e.pressed:
 			dist = min(700.0, dist * 1.1)
+			if follow: follow_dist = min(200.0, follow_dist * 1.1)
 		elif e.button_index == MOUSE_BUTTON_RIGHT:
 			dragging = 1 if e.pressed else 0
 		elif e.button_index == MOUSE_BUTTON_MIDDLE:
@@ -894,6 +898,7 @@ func _camera(delta: float) -> void:
 		cam.fov = lerp(cam.fov, 72.0, min(1.0, delta * 6.0))
 		cam.position = cam.position.lerp(eye, min(1.0, delta * 12.0))
 		cam.look_at(cam.position + dir, Vector3.UP)
+		fpv_was = true
 		return
 	cam.fov = lerp(cam.fov, 38.0, min(1.0, delta * 6.0))
 	var mv := Vector3.ZERO
@@ -913,9 +918,16 @@ func _camera(delta: float) -> void:
 		yaw += delta * 0.08
 	if follow and sel != "" and agents.has(sel):
 		focus = focus.lerp(agents[sel].position, min(1.0, delta * 3.0))
-		dist = lerp(dist, 30.0, min(1.0, delta))
+		dist = lerp(dist, follow_dist, min(1.0, delta))
+	if fpv_was and follow and sel != "" and agents.has(sel):
+		focus = agents[sel].position
+		dist = follow_dist
 	var off := Vector3(sin(yaw) * cos(pitch), sin(pitch), cos(yaw) * cos(pitch)) * dist
-	cam.position = cam.position.lerp(focus + off, min(1.0, delta * 6.0)) if cam.position != Vector3.ZERO else focus + off
+	if fpv_was or cam.position == Vector3.ZERO:
+		cam.position = focus + off
+		fpv_was = false
+	else:
+		cam.position = cam.position.lerp(focus + off, min(1.0, delta * 6.0))
 	cam.look_at(focus + Vector3(0, 1, 0), Vector3.UP)
 	var d := cam.position.distance_to(focus)
 	cam_attr.dof_blur_far_distance = d * 1.15
@@ -1010,7 +1022,7 @@ func _hud() -> void:
 			world.set_refuge(r, int(l[0]), int(l[1]), refuge_names.get(r, r))
 		s += "Mobilité  %d bloqué(s) · %.1f min dans l'eau en moyenne\n" % [ind.get("blocked", 0), float(ind.get("wet_avg_min", 0))]
 		var dmg: Dictionary = ind.get("damage", {})
-		s += "[color=#c8323a]Conséquences[/color]  %d en danger · %d victime(s)\n" % [ind.get("distress", 0), ind.get("victims", 0)]
+		s += "[color=#c8323a]Conséquences[/color]  %d en danger (%d depuis le début) · %d victime(s)\n" % [ind.get("distress", 0), ind.get("exposed", 0), ind.get("victims", 0)]
 		s += "  maisons : [color=#e8c547]%d dégâts légers[/color] · [color=#e8862a]%d graves[/color] · [color=#c8323a]%d sinistrées[/color] / %d\n" % [dmg.get("legers", 0), dmg.get("graves", 0), dmg.get("sinistree", 0), ind.get("houses", 0)]
 		s += "[color=#8899aa]source : événement n°%s (%s), décalage %s ms[/color]\n" % [str(ind.get("source_seq", "")), str(ind.get("source_type", "")), str(ind.get("lag_ms", ""))]
 		if not metrics.is_empty():

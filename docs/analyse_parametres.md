@@ -10,7 +10,7 @@
 - Les réglages de la page Villageois sont ignorés, pour que seuls les paramètres de la grille changent.
 - Reproductible : `python tools/etude_parametres.py run`, puis `python tools/etude_parametres.py rapport`. Runs dans `data/etude/`.
 
-Les seuils de danger (30 cm dehors, 50 cm au rez-de-chaussée pour qui ne peut pas monter, victime après 15 min) et de dégâts (5 / 20 / 50 cm) sont des **paramètres de maquette**, pas des données réelles.
+Les seuils de danger (30 cm dehors, 50 cm au rez-de-chaussée pour qui ne peut pas monter, victime après 15 min) et de dégâts (5 / 20 / 50 cm) sont des **paramètres de maquette**, pas des données réelles. Cette étude a été faite avec les anciens réflexes face à l'eau (`REGLES_EAU=prudent`) ; les nouveaux réflexes (`realiste`) sont décrits dans le rapport technique, section 6.5.
 
 ## 1. Crue × heure de l'alerte
 

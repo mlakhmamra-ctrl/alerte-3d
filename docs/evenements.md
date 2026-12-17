@@ -71,7 +71,7 @@ Les champs en **gras** sont obligatoires (vérifiés par la passerelle). Les aut
 | `agent.reroute` | il change de chemin en route | **reason**, **path** ; refuge, old_refuge, via, nodes |
 | `agent.blocked` | plus de chemin praticable, même pour rentrer chez soi | **reason** ; at |
 | `agent.shelter` | aucun chemin sûr vers un refuge : l'habitant reste (ou rentre) chez lui, à l'étage | **reason** |
-| `agent.distress` | en danger : dehors dans 30 cm d'eau ou plus, ou 50 cm au rez-de-chaussée sans pouvoir monter à l'étage (paramètres de maquette) | **reason** ; depth |
+| `agent.distress` | en danger : dehors dans 30 cm d'eau ou plus, 50 cm au rez-de-chaussée sans pouvoir monter à l'étage, ou 70 cm dans un bâtiment de plain-pied (`REGLES_EAU=realiste`) (paramètres de maquette) | **reason** ; depth |
 | `agent.distress_end` | il n'est plus en danger (il a bougé, ou l'eau a baissé) | — |
 | `agent.victim` | en danger depuis `VICTIM_MIN` minutes (15 par défaut) : victime, il ne bouge plus | **reason** ; minutes |
 | `house.damage` | l'eau devant une maison passe un seuil : `legers` (5 cm), `graves` (20 cm), `sinistree` (50 cm) | **house** (foyer), **agents**, **level** ; depth |

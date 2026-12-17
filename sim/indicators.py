@@ -11,7 +11,7 @@ class Indicators:
         s.belief = {}; s.truth = {"bridge": "ouvert", "danger": False, "refuges": list(s.caps)}
         s.depart, s.arrive, s.wet, s.blocked, s.sheltered = {}, {}, {}, set(), set()
         s.msg = {"message": 0, "relais": 0, "correction": 0, "observation": 0, "rumeur": 0, "officiel": 0}
-        s.distress, s.victims, s.damage = set(), set(), {}; s.n_houses = len({x.get("famille") for x in start.get("agents", [])})
+        s.distress, s.victims, s.damage, s.exposed = set(), set(), {}, set(); s.n_houses = len({x.get("famille") for x in start.get("agents", [])})
         s.verified = 0; s.lost = 0; s.network_up = True; s.by_canal = {}; s.rumor_relays = 0; s.rumor_corrected = False; s.rumor_ids = set(); s.cc_last = None; s.cc_area = 0.0; s.cc_span = 0.0
         s.ids = [f"A{i + 1:02d}" for i in range(s.n)]; s.idset = set(s.ids); s.good = set(); s.recheck_all()   # good : lecture juste sur les 3 faits
     def feed(s, ev, full=True):
@@ -34,7 +34,7 @@ class Indicators:
         elif t == "agent.blocked": s.blocked.add(a)
         elif t == "agent.shelter": s.sheltered.add(a); s.blocked.discard(a)
         elif t == "agent.reroute": s.blocked.discard(a)
-        elif t == "agent.distress": s.distress.add(a)
+        elif t == "agent.distress": s.distress.add(a); s.exposed.add(a)
         elif t == "agent.distress_end": s.distress.discard(a)
         elif t == "agent.victim": s.victims.add(a); s.distress.discard(a); s.blocked.discard(a)
         elif t == "house.damage": s.damage[d["house"]] = d["level"]
@@ -98,6 +98,6 @@ class Indicators:
                "messages": dict(s.msg), "messages_by_canal": dict(s.by_canal), "messages_lost": s.lost, "network_up": s.network_up, "verified": s.verified, "rumor_relays_before_correction": s.rumor_relays, "rumor_corrected": s.rumor_corrected,
                "refuge_load": {r: [load[r], s.caps[r]] for r in s.caps}, "blocked": len(s.blocked), "sheltered": len(s.sheltered),
                "wet_avg_min": round(sum(s.wet.values()) / n, 2), "truth": dict(s.truth),
-               "distress": len(s.distress), "victims": len(s.victims), "houses": s.n_houses,
+               "distress": len(s.distress), "exposed": len(s.exposed), "victims": len(s.victims), "houses": s.n_houses,
                "damage": {k: sum(1 for v in s.damage.values() if v == k) for k in ("legers", "graves", "sinistree")}}
         return out

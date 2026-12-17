@@ -220,6 +220,53 @@ vérifie pas que la croyance est cohérente avec l'eau observée** : il l'enregi
 - **Variante non faite** : forcer la croyance à « danger » dans ce cas. Les habitants partiraient sans doute plus tôt, mais
   le comportement changerait, et il faudrait refaire les expériences comme une nouvelle série.
 
+### 6.5 Une croyance fausse doit avoir des conséquences : réflexes face à l'eau (17 décembre 2026)
+
+**Constat dans la vidéo de rendu** (run `dabca3d3`, crue rapide, 100 habitants, 20 LLM) : 39 au refuge, 58 à l'abri hors refuge, **0 victime**,
+et **un seul habitant en danger** pendant tout le run, alors que le LLM a répondu 20 fois « pas de danger » avec 30 cm d'eau ou plus
+(`danger_ignored`). La cause est dans le code, pas dans les LLM : tous les habitants avaient les **mêmes réflexes parfaits**, quoi qu'ils croient.
+Au sec, ils refusaient toute rue où ils voyaient 20 cm d'eau (`SAFE_DEPTH`) ; à 30 cm sous les pieds (`DANGER_DEPTH`), ils entraient dans
+le bâtiment le plus proche, toujours sûr. Une croyance fausse sur le danger n'avait donc **aucune conséquence**, ce qui empêche de mesurer
+ce que la question du projet demande : l'effet des croyances sur les comportements.
+
+**Changement** (`REGLES_EAU=realiste`, la valeur par défaut ; `prudent` redonne exactement l'ancien comportement) :
+
+| règle | avant (`prudent`) | maintenant (`realiste`) |
+| --- | --- | --- |
+| A. demi-tour devant une rue inondée | 20 cm, pour tous | 20 cm si l'habitant croit au danger ; **40 cm** s'il n'y croit pas |
+| A. quitter la rue pour un bâtiment | 30 cm, pour tous | 30 cm s'il croit au danger ; **45 cm** s'il n'y croit pas |
+| B. bâtiment le plus proche | toujours sûr | **de plain-pied dans 30 % des cas** : en danger à partir de 70 cm d'eau (`FLAT_DANGER`), victime après 15 min |
+| C. téméraires | aucun | **10 % des habitants** gardent les seuils de 40 / 45 cm même en croyant au danger |
+
+Les tirages de B et C sont fixes (calculés à partir de l'identifiant de l'habitant, `agents.trait`) : ils ne touchent pas au générateur
+aléatoire du run, et le même habitant est téméraire à chaque run. Un nouvel indicateur `exposed` compte les habitants qui ont été en danger
+au moins une fois (l'indicateur `distress` ne donnait que ceux qui l'étaient encore). Le seuil de 70 cm pour un adulte valide dans un
+bâtiment de plain-pied a été choisi après un premier essai à 50 cm (le seuil des personnes qui ne peuvent pas monter l'escalier) :
+à 50 cm, des adultes valides devenaient victimes dans 50 à 60 cm d'eau à l'intérieur, ce qui n'est pas crédible.
+
+**Effet sur les agents à règles** (pas de LLM, mode sync, 100 habitants, alerte à 09:30, graines 1 à 3) :
+
+| crue | règles | au refuge | ont été en danger | victimes |
+| --- | --- | ---: | ---: | ---: |
+| lente | prudent | 23 à 26 | 5 à 7 | 1 |
+| lente | realiste | 24 à 28 | 15 à 18 | 2 |
+| rapide | prudent | 0 | 15 à 20 | 3 |
+| rapide | realiste | 7 | 24 à 28 | 4 à 5 |
+| eclair | prudent | 0 | 5 à 10 | 5 |
+| eclair | realiste | 0 | 20 à 25 | 14 |
+
+Le nombre de victimes suit maintenant la vitesse de la crue. Chez les agents à règles, la règle A change peu de chose : un agent à règles qui
+marche est parti parce qu'il croyait au danger. Les nouvelles victimes viennent surtout du bâtiment de plain-pied (B).
+
+**Effet sur les agents LLM** (run `efdcf45c`, mêmes réglages que la vidéo, `realiste`) : **7 des 20 habitants LLM** se sont retrouvés dehors
+dans 30 cm d'eau ou plus **alors qu'ils croyaient qu'il n'y avait pas de danger** (A05, A06, A13, A18, A79, A84, A95), contre 2 habitants LLM
+qui y croyaient. 28 habitants ont été en danger au moins une fois (1 dans `dabca3d3`), 2 sont victimes (deux personnes qui ne peuvent
+pas monter à l'étage), 11 sont au refuge et 86 à l'abri hors refuge. Les incidents `danger_ignored` (37) ont maintenant une conséquence visible.
+
+**Limites.** Un seul run LLM de chaque côté : la baisse des arrivées au refuge (39 → 11) n'est pas attribuable à la règle seule, les
+décisions des LLM changeant d'un run à l'autre. Les seuils de 40, 45 et 70 cm et les pourcentages de 10 et 30 % sont des valeurs de maquette.
+L'étude des paramètres (section 6.1) a été faite avec les anciens réflexes (`prudent`) ; elle reste juste pour ces règles-là.
+
 ## 7. Visualisation
 
 | interface                                                                    | ce qu'elle montre                                                                                                                                                                                                                                                                                         |
@@ -292,16 +339,10 @@ Tests à trois niveaux (unitaires, non-régression par empreinte SHA-256 de tous
 
 ## 11. Limites
 
-- **Comparaisons LLM encore petites.** L'étude des paramètres porte sur des agents à règles. Les scènes avec LLM sont
-  des runs uniques : elles **décrivent** ce qui s'est passé, elles ne prouvent pas de cause. Les comparaisons contrôlées
-  règles / LLM, grand / petit modèle et sync / async restent à faire.
-- **Contexte commun moyen.** Son calcul peut s'arrêter avant 10:00 ; certaines moyennes publiées sont donc à recalculer
-  ([bilan_problemes.md](bilan_problemes.md), partie 5).
-- **Information cachée dans les messages.** Un message transporte une donnée (« pont fermé ») que son texte ne dit pas
-  toujours, et les agents à règles l'utilisent. À corriger dans une nouvelle version, puis refaire l'expérience.
-- **Croyance sur le danger non vérifiée.** Un agent LLM peut voir 30 cm d'eau ou plus et répondre « pas de danger
-  imminent » : 65 décisions dans la scène à 100 habitants (section 6.4). Le garde-fou `danger_ignored` le signale
-  désormais, sans corriger la décision.
+- **Comparaisons LLM encore petites.** L'étude des paramètres porte sur des agents à règles. Les scènes avec LLM sont des runs uniques : elles **décrivent** ce qui s'est passé, elles ne prouvent pas de cause. Les comparaisons contrôlées règles / LLM, grand / petit modèle et sync / async restent à faire.
+- **Contexte commun moyen.** Son calcul peut s'arrêter avant 10:00 ; certaines moyennes publiées sont donc à recalculer ([bilan_problemes.md](bilan_problemes.md), partie 5).
+- **Information cachée dans les messages.** Un message transporte une donnée (« pont fermé ») que son texte ne dit pas toujours, et les agents à règles l'utilisent. À corriger dans une nouvelle version, puis refaire l'expérience.
+- **Croyance sur le danger non vérifiée.** Un agent LLM peut voir 30 cm d'eau ou plus et répondre « pas de danger imminent » : 65 décisions dans la scène à 100 habitants (section 6.4). Le garde-fou `danger_ignored` le signale, sans corriger la décision ; depuis le 17/12/2026, cette croyance a une conséquence sur le comportement (section 6.5).
 - **Valeurs de maquette.** Les seuils de danger et de dégâts sont des ordres de grandeur, pas des données réelles.
   L'étude de sensibilité montre que l'évacuation n'en dépend pas, mais le nombre exact de victimes, si.
 - **Énergie** non mesurée ; **latence de Kafka** non mesurée.

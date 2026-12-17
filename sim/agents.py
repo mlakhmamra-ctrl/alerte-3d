@@ -4,6 +4,8 @@ observer -> interpréter -> agir -> communiquer -> mettre à jour la mémoire.
 - Agents LLM : le LLM interprète, justifie et rédige le message ; le code garde la main sur ce qui est possible
   (contacts, temps, déplacements). Si le LLM échoue, l'agent applique ses règles pour ce tour (A4)."""
 import math
+import os
+import zlib
 from graphe import GRAPHE
 from world import REFUGES, BRIDGE, STAIRS, ekey, hm, via_of, speed_factor
 STATE_FR = {"home": "chez soi", "preparing": "se prépare", "walking": "en route", "blocked": "bloqué(e)", "arrived": "au refuge", "sheltered": "à l'abri à l'étage", "victim": "victime"}
@@ -11,6 +13,14 @@ STATE_FR = {"home": "chez soi", "preparing": "se prépare", "walking": "en route
 WALK = 1.2                                   # m/s, vitesse de référence de la fiche
 SAFE_DEPTH = 0.2                             # m : au-delà, un habitant au sec refuse d'entrer dans la rue (corpus crue-03)
 DANGER_DEPTH = 0.3                           # m : surpris par l'eau qui monte, il quitte la rue pour le bâtiment le plus proche
+# Réflexes face à l'eau. prudent : tout le monde applique SAFE_DEPTH / DANGER_DEPTH, quoi qu'il croie (runs enregistrés avant le
+# 17/12/2026). realiste : ce que l'habitant croit compte ; celui qui ne croit pas au danger, ou qui est téméraire, s'arrête plus tard,
+# et le bâtiment le plus proche peut être de plain-pied (on ne peut pas y monter à l'étage).
+REGLES_EAU = os.getenv("REGLES_EAU", "realiste").split("#")[0].strip()
+DENIAL_DEPTH = 0.4                           # m : sans croire au danger (ou téméraire), il ne fait demi-tour qu'à partir d'ici
+DENIAL_SHELTER = 0.45                        # m : ... et ne quitte la rue pour un bâtiment qu'à partir d'ici
+TEMERAIRE_PCT = 10                           # % d'habitants téméraires : traversent l'eau même en croyant au danger
+PLAIN_PIED_PCT = 30                          # % de chances que le bâtiment le plus proche soit de plain-pied
 SEV = {"vigilance": 30, "alerte": 65, "evacuation": 95}
 FAST_RISE = 1.5                              # cm/min : au-delà, un habitant qui voit l'eau la voit monter « à vue d'œil »
 CANAL_FR = {"face_a_face": "de vive voix", "telephone": "par téléphone", "groupe": "sur le groupe du quartier", "radio": "à la radio",
@@ -19,8 +29,13 @@ ACTIONS = ["rester", "preparer_depart", "partir", "changer_itineraire", "relayer
 
 def danger_ignore(danger, water_seen):
     """Garde-fou : le LLM répond « pas de danger imminent » alors que l'habitant voit DANGER_DEPTH m d'eau ou plus.
-    On le signale (incident danger_ignored) sans changer la décision : le comportement reste comparable aux runs déjà enregistrés."""
+    On le signale (incident danger_ignored). En REGLES_EAU=realiste, cette croyance a une conséquence : l'habitant qui ne croit pas
+    au danger entre plus loin dans l'eau avant de faire demi-tour (Agent.water_limits)."""
     return not danger and water_seen >= DANGER_DEPTH
+
+def trait(key, pct):
+    """Tirage fixe (même résultat à chaque run, pour une même clé) sans toucher au générateur aléatoire du run."""
+    return zlib.crc32(key.encode()) % 100 < pct
 
 def who(src, agents):
     if src == "mairie": return "la mairie (bulletin officiel)"
@@ -42,6 +57,19 @@ class Agent:
         s.departed_contacts = set(); s.going_home = False; s.distress_since = None
         s.inbox_read = []; s.checked = set(); s.known_full = set(); s.bridge_seen = False; s.via_pref = None
         s.family = set(); s.family_called = False; s.pace = None      # family : autres membres du foyer (World) ; pace : allure du groupe familial
+        s.temeraire = REGLES_EAU == "realiste" and trait(s.id + ":temeraire", TEMERAIRE_PCT)
+        s.flat_shelter = False                                       # à l'abri dans un bâtiment de plain-pied : pas d'étage où monter
+
+    def water_limits(s):
+        """(demi-tour, abri) : hauteurs d'eau (m) où l'habitant refuse la rue devant lui, puis quitte la rue où il est."""
+        if REGLES_EAU == "realiste" and (s.temeraire or not s.danger): return DENIAL_DEPTH, DENIAL_SHELTER
+        return SAFE_DEPTH, DANGER_DEPTH
+
+    def shelter_nearby(s):
+        """Il entre dans le bâtiment le plus proche ; en realiste, celui-ci est parfois de plain-pied."""
+        s.state = "sheltered"; s.going_home = False
+        s.flat_shelter = REGLES_EAU == "realiste" and trait(f"{s.id}:{s.node}", PLAIN_PIED_PCT)
+        return " (plain-pied, pas d'étage)" if s.flat_shelter else ""
 
     # ---------- perception ----------
     def remember(s, t, text, *tags, msg=None):
@@ -329,9 +357,9 @@ class Agent:
                          path=[w.streets.nodes[n] for n in p], nodes=p)
             return
         if speed_factor(w.flood.depth(s.x, s.z, now)) > 0 and not w.streets.on_crossing_node(s.node):
-            s.state = "sheltered"
-            s.remember(now, f"{hm(now)} — aucun chemin sûr ({reason}), ni pour rentrer : je monte dans le bâtiment le plus proche", "abri")
-            await w.emit("agent.shelter", s.id, reason=f"{reason} : bâtiment le plus proche"); return
+            flat = s.shelter_nearby()
+            s.remember(now, f"{hm(now)} — aucun chemin sûr ({reason}), ni pour rentrer : j'entre dans le bâtiment le plus proche{flat}", "abri")
+            await w.emit("agent.shelter", s.id, reason=f"{reason} : bâtiment le plus proche{flat}"); return
         s.state = "blocked"; await w.emit("agent.blocked", s.id, reason=reason, at=s.node)
 
     async def depart(s, w, now, via=None):
@@ -373,13 +401,15 @@ class Agent:
                 await w.observation_message(s, "pont_ferme")
                 await s.reroute(w, now, None, "pont fermé"); continue
             depth_next, depth_here = w.flood.depth(bx, bz, now), w.flood.depth(s.x, s.z, now)
-            if depth_here >= DANGER_DEPTH and not w.streets.on_crossing_node(a):      # l'eau monte sous ses pieds : il entre dans le bâtiment le plus proche
-                s.state = "sheltered"; s.going_home = False
-                s.remember(now, f"{hm(now)} — l'eau monte autour de moi ({int(depth_here * 100)} cm) : je monte dans le bâtiment le plus proche", "abri", "eau")
-                await w.emit("agent.shelter", s.id, reason=f"{int(depth_here * 100)} cm d'eau : bâtiment le plus proche"); return
-            # au sec, on n'entre pas dans une rue où l'on voit 20 cm d'eau ou plus (au bord de la rivière en crue, c'est la noyade) ;
+            turn_at, shelter_at = s.water_limits()
+            if depth_here >= shelter_at and not w.streets.on_crossing_node(a):      # l'eau monte sous ses pieds : il entre dans le bâtiment le plus proche
+                flat = s.shelter_nearby()
+                s.remember(now, f"{hm(now)} — l'eau monte autour de moi ({int(depth_here * 100)} cm) : j'entre dans le bâtiment le plus proche{flat}", "abri", "eau")
+                await w.emit("agent.shelter", s.id, reason=f"{int(depth_here * 100)} cm d'eau : bâtiment le plus proche{flat}"); return
+            # au sec, on n'entre pas dans une rue où l'on voit 20 cm d'eau ou plus (au bord de la rivière en crue, c'est la noyade),
+            # 40 cm si l'on ne croit pas au danger ou qu'on est téméraire (realiste) ;
             # déjà dans l'eau, on continue vers la sortie, sauf si devant elle est trop haute pour marcher
-            if (depth_here < SAFE_DEPTH <= depth_next) or (speed_factor(depth_next) == 0 and speed_factor(depth_here) > 0):
+            if (depth_here < turn_at <= depth_next) or (speed_factor(depth_next) == 0 and speed_factor(depth_here) > 0):
                 s.known_blocked.add(k)
                 s.remember(now, f"{hm(now)} — trop d'eau ({int(depth_next * 100)} cm) vers {w.streets.meta[k][1]}, je fais demi-tour", "eau")
                 await w.emit("agent.observe", s.id, what="rue_inondee", where=[bx, bz], depth=round(depth_next, 2), street=w.streets.meta[k][1])

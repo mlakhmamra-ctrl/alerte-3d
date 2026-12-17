@@ -35,6 +35,7 @@ DT = 5.0                                                     # pas physique (s s
 # conséquences de la crue (paramètres de maquette, pas des données réelles) : en danger, victime, dégâts des maisons
 OUT_DANGER = float(env("OUT_DANGER", .3))                    # m d'eau : dehors, en danger
 IN_DANGER = float(env("IN_DANGER", .5))                      # m d'eau au rez-de-chaussée : en danger si l'on ne peut pas monter à l'étage
+FLAT_DANGER = float(env("FLAT_DANGER", .7))                  # m d'eau : en danger dans un bâtiment de plain-pied (adulte valide, sans étage)
 VICTIM_MIN = float(env("VICTIM_MIN", 15))                    # min en détresse avant de devenir victime
 DAMAGE = ((.5, "sinistree"), (.2, "graves"), (.05, "legers"))   # m d'eau devant la maison -> niveau de dégâts
 CRUE = env("CRUE", "rapide")                                 # lente, rapide (fiche) ou eclair : vitesse de montée de l'eau (world.CRUES)
@@ -307,11 +308,12 @@ class World:
 
     async def distress(s, a, t):
         """En danger : dehors dans OUT_DANGER m d'eau, ou à l'intérieur avec IN_DANGER m au rez-de-chaussée sans pouvoir
-        monter à l'étage (no_stairs). Toujours en danger après VICTIM_MIN minutes : victime (il ne bouge plus)."""
+        monter à l'étage (no_stairs, ou abrité dans un bâtiment de plain-pied). Toujours en danger après VICTIM_MIN minutes : victime (il ne bouge plus)."""
         if a.state in ("arrived", "victim"): return
         d = s.flood.depth(a.x, a.z, t); cm = int(d * 100)
         why = (f"dehors dans {cm} cm d'eau" if a.state in ("walking", "blocked") and d >= OUT_DANGER else
-               f"{cm} cm d'eau au rez-de-chaussée, ne peut pas monter à l'étage" if a.p["no_stairs"] and d >= IN_DANGER else None)
+               f"{cm} cm d'eau au rez-de-chaussée, ne peut pas monter à l'étage" if a.p["no_stairs"] and d >= IN_DANGER else
+               f"{cm} cm d'eau dans un bâtiment de plain-pied, pas d'étage où monter" if a.flat_shelter and d >= FLAT_DANGER else None)
         if why and a.distress_since is None:
             a.distress_since = t; a.remember(t, f"{hm(t)} — en danger : {why}", "danger", "eau")
             await s.emit("agent.distress", a.id, reason=why, depth=round(d, 2))
