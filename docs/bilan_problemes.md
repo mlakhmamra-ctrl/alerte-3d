@@ -69,7 +69,7 @@ Ces observations viennent d'une seule simulation, la [scène de la rumeur](scene
 - **Les victimes** de l'étude sont toutes des personnes qui ne peuvent pas monter à l'étage.
 - **Réflexes trop parfaits (corrigé le 17 décembre 2026).** Un habitant qui ne croyait pas au danger faisait quand même
   demi-tour dès 20 cm d'eau et trouvait toujours un étage : sa croyance fausse n'avait aucune conséquence (« 0 victime,
-  personne en danger »). Avec `REGLES_EAU=realiste` (par défaut), il s'avance plus loin dans l'eau, certains abris sont
+  personne en danger »). Avec `REGLES_EAU=realiste` (le défaut jusqu'au 20/12/2026), il s'avance plus loin dans l'eau, certains abris sont
   de plain-pied et 10 % des habitants sont téméraires ([rapport, section 6.5](rapport_technique.md)). Les chiffres
   ci-dessus datent d'avant ce changement ; `REGLES_EAU=prudent` redonne l'ancien comportement.
   Depuis le 20/12/2026, la règle par défaut est `REGLES_EAU=strict` : on voyait des habitants marcher dans 30 à 40 cm d'eau,

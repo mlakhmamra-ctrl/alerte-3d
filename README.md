@@ -63,6 +63,21 @@ Arrêt : Ctrl+C, puis `docker compose down`.
 Les mêmes options existent pour `./lancer.sh`. Sans script : `docker compose up --build`, ou
 `docker compose -f docker-compose.yml -f docker/gpu.yml up --build`.
 
+**Configuration des vidéos** (56 habitants LLM, Ollama + Groq, supervisés par OpenJev). OpenJev se lance à part, dans son
+propre dossier ([github.com/razorback16/openjev](https://github.com/razorback16/openjev), sur la carte NVIDIA, port 8080).
+Puis, dans `.env` (la clé Groq va dans `LLM_GROQ_KEY`, jamais dans le dépôt) :
+
+```
+LLM_EXTRA=46
+LLM_BACKENDS=local,groq,openjev
+LLM_GROQ_URL=https://api.groq.com/openai/v1   LLM_GROQ_BIG=openai/gpt-oss-120b   LLM_GROQ_SMALL=qwen/qwen3.8-27b
+LLM_REPARTITION=local,groq
+LLM_OPENJEV_PROVIDER=openjev   LLM_OPENJEV_URL=http://host.docker.internal:8080   LLM_OPENJEV_BIG=laya-1.0   LLM_OPENJEV_SMALL=laya-1.0
+LLM_SUPERVISEUR=openjev   LLM_SUPERVISION_SEUIL=0.35   LLM_SUPERVISION_DELAI=20
+```
+
+(une variable par ligne dans le vrai fichier), puis `lancer.bat gpu`.
+
 ## Choisir les agents, le mode et les modèles
 
 Les valeurs par défaut sont dans [.env.exemple](.env.exemple). Pour en changer, créez un fichier `.env` à la racine avec

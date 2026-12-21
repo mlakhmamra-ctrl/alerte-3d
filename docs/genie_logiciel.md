@@ -66,7 +66,7 @@ des données incomplètes.
 
 | niveau | fichier | ce qui est vérifié |
 |---|---|---|
-| **Unitaire** (23 tests) | [tests/test_unitaires.py](../tests/test_unitaires.py) | montée de la crue, ralentissement dans l'eau, calcul des chemins et détours, génération de population, réglages bornés, indicateurs, RAG lexical, détection des sorties de rôle du LLM, contrat d'événements |
+| **Unitaire** (46 tests) | [tests/test_unitaires.py](../tests/test_unitaires.py) | montée de la crue, ralentissement dans l'eau, calcul des chemins et détours, génération de population, réglages bornés, indicateurs, RAG lexical, détection des sorties de rôle du LLM, contrat d'événements, réflexes face à l'eau (dont la règle stricte à 5 cm), supervision OpenJev (OpenJev seul, escalade vers le LLM, secours quand le LLM tarde) |
 | **Non-régression** | [tests/test_reproductibilite.py](../tests/test_reproductibilite.py) | quatre scénarios de référence rejoués avec une graine fixe ; l'empreinte SHA-256 de tous leurs événements doit être identique à celle enregistrée dans [tests/empreintes.json](../tests/empreintes.json) |
 | **Intégration (test de fumée)** | [tests/test_chaine_llm.py](../tests/test_chaine_llm.py) | la chaîne LLM complète tourne jusqu'au bout, en passant par les bons nœuds du graphe, et les réponses invalides sont rattrapées |
 | **Jobs Spark** | [tests/test_spark.py](../tests/test_spark.py) | les tables du job batch retrouvent le bilan écrit par la simulation, et l'agrégation du streaming compte chaque départ une seule fois |
