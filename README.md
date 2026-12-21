@@ -32,6 +32,7 @@ Projet « Mondes Vivants » (5A IABD, thématique ESSAIM). Pendant une crue, les
 | **Quartier**               | plan de la fiche au centre, quartiers Ouest et Est, 5 refuges (99 places) ; crue lente, rapide ou éclair                                                                                      |
 | **Runs**                   | 5 runs versionnés dans `data/runs/`, dont 4 avec de vrais LLM (dont les runs des deux vidéos, a290f4e7 et 06b9d9b6). En local : 257 runs, dont 97 avec des décisions de vrais LLM (relevé du 30 novembre 2026, non versionnés car trop lourds) |
 | **Étude des paramètres** | 105 runs à règles (21 configurations × 5 graines) : [docs/analyse_parametres.md](docs/analyse_parametres.md)                                                                                 |
+| **Règles ou LLM** | comparaison contrôlée, 10 graines appariées (20 runs) : avec 20 habitants LLM, **42 habitants sur 100 au refuge contre 9** en règles, dans les 10 graines (p = 0,002) ; l'effet gagne les 80 habitants restés en règles ([rapport, section 6.9](docs/rapport_technique.md#69-règles-ou-llm--la-comparaison-contrôlée-21-décembre-2026)) |
 
 ## Prérequis
 

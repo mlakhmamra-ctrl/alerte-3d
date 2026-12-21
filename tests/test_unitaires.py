@@ -327,3 +327,16 @@ def test_regle_stricte_personne_ne_marche_dans_l_eau(monkeypatch):
     """REGLES_EAU=strict : même sans croire au danger, un habitant refuse une rue à 5 cm d'eau et s'abrite dès 5 cm."""
     monkeypatch.setattr(agents, "REGLES_EAU", "strict")
     assert habitant(danger=False).water_limits() == (agents.STRICT_DEPTH, agents.STRICT_SHELTER) == (0.05, 0.05)
+
+
+# ---------- étude contrôlée règles / LLM ----------
+def test_test_apparie_exact():
+    """Le test des signes apparié de tools/etude_parametres.py donne les p exacts : 10 graines toutes dans le même sens -> 2/1024 ;
+    aucun écart -> 1 ; écarts qui se compensent -> 1."""
+    spec = importlib.util.spec_from_file_location("etude", os.path.join(RACINE, "tools", "etude_parametres.py"))
+    etude = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(etude)
+    assert etude.test_apparie([0] * 10, [1] * 10) == pytest.approx(2 / 1024)
+    assert etude.test_apparie([3, 4, 5], [3, 4, 5]) == 1.0
+    assert etude.test_apparie([0, 0], [1, -1]) == 1.0
+    assert 0.05 < etude.test_apparie([0, 0, 0, 0, 0], [1, 2, -1, 3, 1]) < 1

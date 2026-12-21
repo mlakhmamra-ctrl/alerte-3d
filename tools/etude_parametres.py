@@ -4,6 +4,8 @@
   python tools/etude_parametres.py compare   -> seulement la comparaison règles / LLM
   python tools/etude_parametres.py presque   -> situations presque identiques : 20 graines, puis la même chose avec l'alerte 1 min plus tard
   python tools/etude_parametres.py presque_llm -> la même étude avec 20 agents LLM (même graine rejouée 4 fois, 5 graines, alerte 1 min plus tard)
+  python tools/etude_parametres.py controle [run] -> règles / LLM contrôlé : 10 graines appariées, les 20 mêmes habitants en LLM ou en règles ;
+                                               « run » lance les runs manquants (runs dans data/etude_controle/), sans « run » : le tableau
 Les réglages de la page Villageois sont ignorés (VILLAGEOIS_FILE inexistant) : seuls les paramètres de la grille changent."""
 import glob, json, os, statistics, subprocess, sys
 
@@ -236,6 +238,96 @@ def presque():
         print(f"\n**Même graine, alerte 1 min plus tard** : moins d'arrivées au refuge dans {moins} runs sur {len(seeds)} ; "
               f"habitants dont le devenir change : {mm(chg)}")
 
+CONTROLE = {**REF, "CRUE": "lente", "UPDATE_AT": "09:10", "RUMOR_AT": "09:03", "REGLES_EAU": "strict"}   # 6. règles / LLM contrôlé
+CONTROLE_SEEDS = 10
+CONTROLE_OUT = "data/etude_controle"
+
+def lire_controle(dossier):
+    """Les runs d'un bras de l'étude contrôlée : graine -> indicateurs, victimes, devenir et départ de chaque habitant,
+    croyance « pont fermé », relais de la rumeur, agents LLM, coût."""
+    out = {}
+    for f in sorted(glob.glob(f"{dossier}/*.jsonl")):
+        s = e = None; vic, dep, ferme, relais, rumeur = set(), {}, set(), set(), set()
+        for l in open(f, encoding="utf-8"):
+            ev = json.loads(l); t = ev["type"]; d = ev.get("data") or {}; a = ev.get("agent")
+            if t == "run.start": s = d; familles = d.get("families", {})
+            elif t == "run.end": e = d
+            elif t == "agent.victim": vic.add(a)
+            elif t == "agent.depart": dep.setdefault(a, ev["t_sim"] - 540)
+            elif t == "rumor": rumeur.update(d.get("msg_ids", []))
+            elif t == "agent.belief" and d.get("bridge") == "ferme": ferme.add(a)
+            elif t == "agent.say" and (d.get("parent") in rumeur or d.get("origin") == "anonyme"): relais.add(a)
+        if s and e: out[s["seed"]] = {"seed": s["seed"], "familles": familles, "i": e["indicators"], "vic": vic, "dep": dep, "ferme": ferme, "relais": relais, "llm": set(e.get("llm_agents", [])),
+                                      "fin": {x["id"]: "victime" if x["id"] in vic else x["state"] for x in e["agents"]},
+                                      "appels": e.get("calls_total", 0), "latence": e.get("avg_latency_ms", 0), "inc": e.get("incidents_by_kind", {})}
+    return out
+
+def test_apparie(a, b):
+    """Test exact des signes, apparié (permutation des 2^n échanges a <-> b) : p bilatéral de l'écart moyen b - a."""
+    d = [y - x for x, y in zip(a, b)]; n = len(d); obs = abs(sum(d))
+    if n == 0 or not any(d): return 1.0
+    return sum(abs(sum(v if (m >> i) & 1 else -v for i, v in enumerate(d))) >= obs - 1e-9 for m in range(2 ** n)) / 2 ** n
+
+def controle():
+    """Comparaison contrôlée règles / LLM : mêmes graines (1 à 10), même scénario, même population. Les 20 mêmes habitants
+    (A04, A05, A06, A11 et 16 voisins) pensent avec un LLM (Ollama local, qwen2.5 7b / 0.5b, sans supervision) ou suivent
+    leurs règles ; les 80 autres suivent toujours leurs règles. Seul le « cerveau » des 20 change. Environ 10 min par run LLM sur GPU."""
+    commun = ["-e", "KAFKA=", "-e", "TIME_SCALE=0", "-e", "MODE=sync", "-e", "MEMOIRE=ram", "-e", "VILLAGEOIS_FILE=/nonexistent", "-e", "SEED=1",
+              "-e", "LLM_BACKENDS=local", "-e", "LLM_SUPERVISEUR=", "-e", "LLM_REPARTITION=", "-e", "NARRATEUR=0", "-e", "LLM_PARALLEL=3"] + [x for k, v in CONTROLE.items() for x in ("-e", f"{k}={v}")]
+    bras = {"regles": ["-e", "LLM_AGENTS=none", "-e", "LLM_EXTRA=0"], "llm": ["-e", "LLM_AGENTS=A04,A05,A06,A11", "-e", "LLM_EXTRA=16"]}
+    if len(sys.argv) > 2 and sys.argv[2] == "run":
+        for nom, env in bras.items():
+            fait = lire_controle(f"{CONTROLE_OUT}/{nom}")
+            for seed in range(1, CONTROLE_SEEDS + 1):
+                if seed in fait: continue
+                print(f"bras {nom}, graine {seed}", flush=True)
+                subprocess.run(["docker", "compose", "run", "--rm", "--no-deps", *commun, *env, "-e", "BATCH=1", "-e", f"SEED={seed}",
+                                "-e", f"RUNS_DIR=/{CONTROLE_OUT}/{nom}", "sim"], check=True, env={**os.environ, "MSYS_NO_PATHCONV": "1"})
+    R, L = lire_controle(f"{CONTROLE_OUT}/regles"), lire_controle(f"{CONTROLE_OUT}/llm")
+    seeds = sorted(set(R) & set(L))
+    if not seeds: print("aucune graine jouée dans les deux bras"); return
+    cible = sorted(set().union(*(L[s]["llm"] for s in seeds)), key=lambda x: int(x[1:]))
+    print(f"## Règles / LLM, comparaison contrôlée ({len(seeds)} graines appariées)\n\n"
+          f"Crue lente, alerte 09:10, rumeur 09:03, 100 habitants, règle de l'eau `strict`, mode sync. Bras « LLM » : {len(cible)} habitants "
+          f"({', '.join(cible)}) pensent avec `qwen2.5` 7b (un sur deux) ou 0.5b, Ollama local, sans supervision ; bras « règles » : les mêmes suivent leurs règles. "
+          "p : test exact des signes apparié (permutation sur les graines).\n")
+    def ligne(lab, f, fmt="{:.1f}"):
+        """Une ligne du tableau : moyenne de la mesure f dans chaque bras, écart, nombre de graines dans chaque sens, et p apparié."""
+        a, b = [f(R[s]) for s in seeds], [f(L[s]) for s in seeds]
+        print(f"| {lab} | {fmt.format(statistics.mean(a))} | {fmt.format(statistics.mean(b))} | {statistics.mean(b) - statistics.mean(a):+.2f} | "
+              f"{sum(y > x for x, y in zip(a, b))} / {sum(y < x for x, y in zip(a, b))} | {test_apparie(a, b):.3f} |")
+    def sous(r, f):
+        """La mesure f(r, habitant) pour chacun des habitants concernés (ceux qui ont un LLM dans le bras « LLM »)."""
+        return [f(r, x) for x in cible]
+    print("| mesure (moyenne par run) | règles | LLM | écart | graines LLM > / < règles | p |\n|---|---|---|---|---|---|")
+    ligne("**toute la population** : au refuge (/100)", lambda r: r["i"]["safe"])
+    ligne("à l'abri hors refuge", lambda r: r["i"]["sheltered"])
+    ligne("victimes", lambda r: len(r["vic"]), "{:.2f}")
+    ligne("exposés à l'eau", lambda r: r["i"].get("exposed", 0))
+    ligne("départ moyen (min après 09:00)", lambda r: r["i"]["depart_delay_avg"])
+    ligne("contexte commun moyen", lambda r: r["i"]["common_context_avg"], "{:.3f}")
+    ligne(f"**les {len(cible)} habitants concernés** : au refuge", lambda r: sum(v == "arrived" for v in sous(r, lambda r, x: r["fin"].get(x))))
+    ligne("partis avant la fin", lambda r: sum(x in r["dep"] for x in cible))
+    ligne("départ moyen des partis (min)", lambda r: statistics.mean([r["dep"][x] for x in cible if x in r["dep"]] or [60]))
+    ligne("ont cru le pont fermé", lambda r: sum(x in r["ferme"] for x in cible))
+    ligne("ont relayé la rumeur", lambda r: sum(x in r["relais"] for x in cible))
+    ligne("victimes", lambda r: sum(x in r["vic"] for x in cible), "{:.2f}")
+    ligne("**les 80 autres** : au refuge", lambda r: sum(v == "arrived" for k, v in r["fin"].items() if k not in cible))
+    foyer = {s: {m for ms in L[s]["familles"].values() if set(ms) & L[s]["llm"] for m in ms} - L[s]["llm"] for s in seeds}   # vivent avec un agent LLM
+    ligne("dont ceux qui vivent avec un agent LLM", lambda r: sum(r["fin"].get(x) == "arrived" for x in foyer[r["seed"]]))
+    ligne("dont ceux sans lien de foyer", lambda r: sum(v == "arrived" for k, v in r["fin"].items() if k not in cible and k not in foyer[r["seed"]]))
+    print(f"\n(en moyenne {statistics.mean(len(foyer[s]) for s in seeds):.0f} des 80 vivent avec un agent LLM)")
+    chg = [sum(R[s]["fin"].get(x) != L[s]["fin"].get(x) for x in R[s]["fin"]) for s in seeds]
+    chg_autres = [sum(R[s]["fin"].get(x) != L[s]["fin"].get(x) for x in R[s]["fin"] if x not in cible) for s in seeds]
+    print(f"\nHabitants dont le devenir final change entre les deux bras (même graine) : {mm(chg)}, dont {mm(chg_autres)} parmi les 80 qui suivent "
+          "toujours leurs règles (effet indirect des 20 LLM : messages, places prises dans les refuges).")
+    inc = {}
+    for s in seeds:
+        for k, v in L[s]["inc"].items(): inc[k] = inc.get(k, 0) + v
+    print(f"\nCoût du bras LLM : {statistics.mean(L[s]['appels'] for s in seeds):.0f} appels par run, latence moyenne "
+          f"{statistics.mean(L[s]['latence'] for s in seeds) / 1000:.1f} s ; incidents (tous les runs) : {inc}")
+
 if __name__ == "__main__":
+    if sys.argv[1:2] == ["controle"]: controle(); sys.exit()
     if sys.argv[1:] == ["compare"]: compare(); sys.exit()
     {"run": run, "rapport": rapport, "presque": presque, "presque_llm": presque_llm}[sys.argv[1] if len(sys.argv) > 1 else "rapport"]()
