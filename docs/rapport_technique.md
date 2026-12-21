@@ -15,6 +15,7 @@ Principaux résultats :
 
 - **le temps est la ressource rare** : en crue lente, 98 % des habitants atteignent un refuge si l'alerte tombe à 09:01, 25 % si elle tombe à 09:20 (105 runs à règles) ;
 - **les victimes sont toujours des personnes qui ne peuvent pas monter à l'étage** ;
+- **les agents LLM font partir le quartier plus tôt** : dans une comparaison contrôlée (10 graines appariées, les 20 mêmes habitants en LLM ou en règles), 42 habitants sur 100 atteignent un refuge contre 9, dans les 10 graines sur 10 (p = 0,002). L'effet passe aux 80 habitants qui suivent toujours leurs règles : 27 au refuge contre 7 (section 6.9) ;
 - **les agents LLM sont lents et se trompent de façon instructive** : dans la scène à 100 habitants, 266 des 334 décisions LLM sont un « changement d'itinéraire » sans effet, et 3 habitants LLM restent chez eux jusqu'à 10:00 ;
 - **en mode asynchrone, la latence coûte des décisions** : un agent LLM décide environ 5 fois moins souvent qu'en sync.
 
@@ -416,6 +417,59 @@ Runs à 100 habitants, dont 56 LLM (Ollama + Groq), supervisés par OpenJev :
   passait en ×20 puis ×60. Les LLM ont donc presque toujours tardé : 160 décisions sur 185 sont des secours d'OpenJev.
 - Ces chiffres viennent d'un seul run par réglage : ils décrivent, ils ne prouvent pas.
 
+### 6.9 Règles ou LLM : la comparaison contrôlée (21 décembre 2026)
+
+Les sections 6.2 à 6.8 décrivent des runs uniques. Ici, on **mesure** ce que le LLM change, toutes choses égales par ailleurs.
+
+**Méthode.** 10 graines (1 à 10), et pour chaque graine deux runs : même quartier, même population, même crue (lente),
+alerte à 09:10, rumeur « pont fermé » à 09:03, pont réellement fermé à 09:20, règle de l'eau `strict`, mode sync, mémoire en RAM.
+Seul change le « cerveau » de **20 habitants** (A04, A05, A06, A11 et 16 voisins répartis dans la population) : `qwen2.5`
+7b (un sur deux) ou 0.5b, en local avec Ollama et sans supervision, dans un bras ; leurs règles dans l'autre. Les 80 autres
+suivent toujours leurs règles. Le choix des 20 et la population ne dépendent que de la graine : les runs sont **appariés**.
+p : test exact des signes apparié (les 2^10 permutations), testé dans `tests/test_unitaires.py`.
+Commande : `python tools/etude_parametres.py controle run` (runs dans `data/etude_controle/`, environ 5 min par run LLM sur la RTX 5070).
+
+| mesure (moyenne par run) | règles | LLM | écart | graines LLM > / < règles | p |
+|---|---|---|---|---|---|
+| **toute la population** : au refuge (/100) | 8,9 | 42,4 | +33,5 | 10 / 0 | 0,002 |
+| à l'abri hors refuge | 91,1 | 57,5 | −33,6 | 0 / 10 | 0,002 |
+| victimes | 2,0 | 1,5 | −0,5 | 1 / 6 | 0,125 |
+| départ moyen (min après 09:00) | 16,6 | 12,7 | −3,9 | 0 / 10 | 0,002 |
+| contexte commun moyen | 0,190 | 0,200 | +0,01 | 6 / 4 | 0,201 |
+| **les 20 habitants concernés** : au refuge | 2,1 | 15,2 | +13,1 | 10 / 0 | 0,002 |
+| départ moyen (min après 09:00) | 16,2 | 9,2 | −6,9 | 0 / 10 | 0,002 |
+| ont cru le pont fermé à un moment | 3,4 | 12,8 | +9,4 | 10 / 0 | 0,002 |
+| victimes | 1,0 | 0,2 | −0,8 | 0 / 8 | 0,008 |
+| **les 80 autres** (toujours en règles) : au refuge | 6,8 | 27,2 | +20,4 | 10 / 0 | 0,002 |
+| dont les 11 qui vivent avec un agent LLM | 0,9 | 8,5 | +7,6 | 10 / 0 | 0,002 |
+| dont les 69 sans lien de foyer | 5,9 | 18,7 | +12,8 | 10 / 0 | 0,002 |
+
+**Ce qu'on lit**
+
+- **Le LLM fait partir plus tôt, et c'est ce qui compte.** Les 20 habitants LLM partent 7 minutes plus tôt que les mêmes
+  habitants en règles (9,2 contre 16,2 min après 09:00). Les règles attendent leurs confirmations (seuil de risque,
+  `needs_conf`) ; le LLM agit dès les premiers signaux. Avec une crue et la règle stricte de l'eau, 7 minutes décident
+  de tout : en règles, presque tout le monde finit abrité dans le bâtiment le plus proche (91 sur 100).
+- **L'effet se propage au-delà des 20.** Les 80 habitants qui n'ont jamais de LLM arrivent 4 fois plus souvent au refuge
+  (27,2 contre 6,8). Ce n'est pas seulement la famille qui part ensemble : les 69 habitants sans lien de foyer avec un agent
+  LLM gagnent eux aussi 12,8 arrivées. Les messages des partants font partir leurs voisins plus tôt. Entre les deux bras, le
+  devenir final de 39 habitants change en moyenne, dont 26 qui suivent toujours leurs règles. C'est l'émergence que
+  cherche la thématique ESSAIM : une décision individuelle plus rapide change le comportement collectif.
+- **Le LLM croit plus vite au pont fermé** (12,8 habitants sur 20, contre 3,4). La rumeur à 09:03 était fausse à ce
+  moment-là, mais le pont ferme vraiment à 09:20 : cette mesure ne dit pas, à elle seule, si la croyance est arrivée trop tôt.
+  La rumeur n'est presque jamais relayée (0,2 habitant par run).
+- **Moins de victimes parmi les 20** (0,2 contre 1,0, p = 0,008). Sur toute la population, la baisse (2,0 → 1,5) n'est
+  pas significative sur 10 graines.
+- **Le contexte commun ne change pas** (0,19 contre 0,20) : partir plus tôt n'aide pas le quartier à partager la même
+  lecture de la situation.
+- **Coût** : 135 appels au LLM par run, 7,4 s de latence moyenne. Incidents sur les 10 runs : 170 réponses illisibles et
+  128 croyances sans source (rattrapées par le graphe), 20 `danger_ignored`. Aucun n'arrête la simulation.
+
+**Limites.** Une seule situation (crue lente, alerte 09:10), un seul modèle (`qwen2.5`), une seule température, sans
+supervision OpenJev ni Groq. La comparaison mesure l'effet du LLM *dans ce modèle d'agents* : avec des règles plus
+réactives (un seuil plus bas), l'écart serait plus petit. Elle confirme, en contrôlé, la tendance vue en 6.7 (41 au refuge
+contre 19 sur une seule situation non appariée).
+
 ## 7. Visualisation
 
 | interface                                                                    | ce qu'elle montre                                                                                                                                                                                                                                                                                         |
@@ -555,7 +609,7 @@ fait, et ce qui reste. Le détail chiffré est dans [bilan_problemes.md](bilan_p
 
 ### 11.2 Les limites qui restent
 
-- **Comparaisons LLM encore petites.** L'étude des paramètres porte sur des agents à règles. Les scènes avec LLM sont des runs uniques : elles **décrivent** ce qui s'est passé, elles ne prouvent pas de cause. Les comparaisons contrôlées règles / LLM, grand / petit modèle et sync / async restent à faire.
+- **Comparaisons LLM sur une seule situation.** La comparaison contrôlée règles / LLM est faite (section 6.9 : 10 graines appariées, effets significatifs), mais sur une seule situation et un seul modèle. Les comparaisons grand / petit modèle et sync / async restent à faire avec la même méthode (`tools/etude_parametres.py controle`).
 - **Contexte commun moyen.** Son calcul peut s'arrêter avant 10:00 (au dernier événement qui met à jour les indicateurs) ; certaines moyennes publiées sont donc à recalculer ([bilan_problemes.md](bilan_problemes.md), partie 5).
 - **Information cachée dans les messages.** Un message transporte une donnée (« pont fermé ») que son texte ne dit pas toujours, et les agents à règles l'utilisent. À corriger dans une nouvelle version, puis refaire l'expérience.
 - **Croyance sur le danger non corrigée.** Le garde-fou `danger_ignored` signale l'incohérence mais garde la décision du LLM ; la variante qui force la croyance « danger » n'a pas été testée.

@@ -123,17 +123,35 @@ La recherche montre que la stabilité d'un piéton dépend de la hauteur **et** 
 - **Le nombre de victimes ne dépend que du seuil au rez-de-chaussée.** En crue rapide, l'eau ne dépasse pas 79 cm devant les maisons : avec un seuil à 70 cm, presque personne n'est en danger. Le chiffre exact des victimes n'est donc pas fiable. Le constat qualitatif, lui, l'est : **les victimes sont toujours les personnes qui ne peuvent pas monter à l'étage**.
 - Le seuil « dehors » ne joue pas : un habitant surpris par l'eau entre tout de suite dans le bâtiment le plus proche.
 
+## 6. Règles ou LLM : comparaison contrôlée
+
+10 graines appariées : pour chaque graine, la même population et la même situation (crue lente, alerte 09:10, rumeur
+09:03, règle de l'eau `strict`), avec 20 habitants qui pensent avec `qwen2.5` (7b ou 0.5b, Ollama local) ou suivent leurs
+règles. `python tools/etude_parametres.py controle run`.
+
+| mesure (moyenne par run) | règles | LLM | p |
+|---|---|---|---|
+| au refuge (/100) | 8,9 | **42,4** | 0,002 (10 graines sur 10) |
+| départ moyen des 20 habitants concernés (min après 09:00) | 16,2 | **9,2** | 0,002 |
+| au refuge, parmi les 80 habitants toujours en règles | 6,8 | **27,2** | 0,002 |
+| victimes parmi les 20 habitants concernés | 1,0 | **0,2** | 0,008 |
+| contexte commun moyen | 0,19 | 0,20 | 0,20 (pas d'effet) |
+
+Le LLM fait partir 7 minutes plus tôt, et l'effet gagne les voisins qui n'ont jamais de LLM. Détail et lecture :
+[rapport technique, section 6.9](rapport_technique.md#69-règles-ou-llm--la-comparaison-contrôlée-21-décembre-2026).
+
 ## Synthèse
 
 1. **Le temps est la ressource rare** : heure de l'alerte, vitesse de la crue et temps de préparation des habitants décident presque tout.
 2. **Le plan B (rester à l'étage) protège la majorité**, mais pas les personnes qui ne peuvent pas monter : ce sont les victimes dans 100 % des cas.
 3. **Les dégâts matériels sont fixés par la crue**, pas par le comportement.
 4. **L'information compte surtout pour la cohérence collective** (contexte commun), moins pour le bilan humain dans ces scénarios.
+5. **Le LLM change le bilan par la vitesse de décision** : 20 habitants LLM font passer le quartier de 9 à 42 arrivées au refuge sur 100, en partant plus tôt (section 6).
 
 ## Limites
 
 - **Contexte commun moyen à recalculer.** Le calcul peut s'arrêter avant 10:00. Les valeurs de ce document ne couvrent donc pas toujours toute la simulation, et l'écart peut être important. Exemple : crue rapide et alerte à 09:01, 41 % ici, mais 21 % de 09:00 à 10:00 ([bilan](bilan_problemes.md)).
-- **Agents à règles seulement.** Une première comparaison avec des agents LLM existe (3 runs LLM et 5 runs à règles par condition), mais elle est trop petite pour conclure. La comparaison systématique reste à faire : c'est là que la rumeur et la confiance peuvent jouer. Ces runs sont plus lents, environ 1 h en temps réel chacun avec Ollama, et limités par le quota gratuit de Groq.
+- **Agents à règles seulement** dans les sections 1 à 5. La comparaison contrôlée règles / LLM est faite à part (section 6 ci-dessous, et [rapport technique, section 6.9](rapport_technique.md#69-règles-ou-llm--la-comparaison-contrôlée-21-décembre-2026)).
 - Paramètres de maquette pour la crue, le danger et les dégâts. Les ordres de grandeur comptent, pas les valeurs exactes. Le nombre de victimes dépend du seuil au rez-de-chaussée (section 5).
 - Le générateur de population garde un nombre fixe de maisons : pour étudier la densité de population, il faudrait ajouter des maisons plutôt qu'agrandir les foyers (section 4).
 
