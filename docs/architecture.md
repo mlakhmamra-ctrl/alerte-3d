@@ -36,13 +36,19 @@ Le schéma montre les **composants** (cases simples), les **lieux de stockage** 
 **flux** : appels HTTP et SQL, événements Kafka et WebSocket, écritures sur disque.
 
 ```
- ┌─ dans Docker (docker compose) ──────────────────────────────────────────────────────────────────┐
- │                                                                                                 │
- │  ┌─────────────────┐  HTTP JSON   ┌───────────────────────────┐   SQL   ╔════════════════════╗  │
+ ┌─ OpenJev (autre docker compose) ─┐          ┌─ Groq (cloud) ──────────┐
+ │ superviseur : modèle Laya 1.0,   │          │ gpt-oss-120b, qwen3     │
+ │ sur le GPU, port 8080 ;          │──────┐   │ la moitié des habitants │
+ │ une probabilité par action       │      │   │ LLM (LLM_REPARTITION)   │
+ └──────────────────────────────────┘      │   └───────────┬─────────────┘
+                        POST /v1/systemone │               │ HTTPS, API compatible OpenAI
+ ┌─ dans Docker (docker compose) ──────────┼───────────────┼───────────────────────────────────────┐
+ │                                         ▼               ▼                                       │
+ │  ┌─────────────────┐  HTTP JSON   ┌─────┴───────────────┴─────┐   SQL   ╔════════════════════╗  │
  │  │ ollama          │ ◄──────────► │ sim  (Python, asyncio)    │ ──────► ║ PostgreSQL         ║  │
- │  │ qwen2.5 7b, 0.5b│  ou API      │ monde : crue, rues        │ ◄────── ║ + pgvector         ║  │
- │  │ nomic-embed-text│  compatible  │ 100 habitants, 20 à 56 LLM│   RAG   ║ mémoire, messages, ║  │
- │  └─────────────────┘  OpenAI      │ graphe LangGraph          │         ║ corpus (port 5440) ║  │
+ │  │ qwen2.5 7b, 0.5b│              │ monde : crue, rues        │ ◄────── ║ + pgvector         ║  │
+ │  │ nomic-embed-text│              │ 100 habitants, 20 à 56 LLM│   RAG   ║ mémoire, messages, ║  │
+ │  └─────────────────┘              │ graphe LangGraph          │         ║ corpus (port 5440) ║  │
  │  ╔═════════════════╗              └──┬───────────▲─────────┬──┘         ╚════════════════════╝  │
  │  ║ volume ollama   ║                 │           │         │ chaque événement                   │
  │  ║ (modèles)       ║   alerte.events │           │         ▼                                    │
@@ -71,16 +77,7 @@ Le schéma montre les **composants** (cases simples), les **lieux de stockage** 
  └────────────────────────────┘
 ```
 
-Hors de ce Docker, deux services optionnels, réglés dans `.env` (`LLM_BACKENDS`, `LLM_REPARTITION`, `LLM_SUPERVISEUR`) :
-
-```
- ┌────────────────────────────────┐  POST /v1/systemone  ┌───────────────────────┐  HTTPS, API compatible OpenAI ┌───────────────────────┐
- │ OpenJev (autre docker compose, │ ◄─────────────────── │ sim : décision d'un   │ ────────────────────────────► │ Groq (cloud)          │
- │ sur le GPU), port 8080         │ ───────────────────► │ habitant LLM          │ ◄──────────────────────────── │ gpt-oss-120b, qwen3   │
- │ modèle Laya 1.0 : répond en    │  une probabilité     │ (sim/agents.py,       │  réponse JSON                 │ la moitié des LLM     │
- │ premier, superviseur           │  par action          │  sim/llm.py)          │                               │ (LLM_REPARTITION)     │
- └────────────────────────────────┘                      └───────────────────────┘                               └───────────────────────┘
-```
+OpenJev et Groq sont hors du Docker du projet et optionnels (réglés dans `.env` : `LLM_BACKENDS`, `LLM_REPARTITION`, `LLM_SUPERVISEUR`) :
 
 - **Ollama** (local) et **Groq** (cloud) font raisonner les habitants LLM. Avec `LLM_REPARTITION=local,groq`, ils se les
   partagent : sur les runs des vidéos (`LLM_EXTRA=46`, 56 habitants LLM sur 100), 28 vont à Ollama et 28 à Groq. Si une
