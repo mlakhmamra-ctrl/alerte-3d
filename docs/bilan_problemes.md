@@ -103,6 +103,10 @@ Détails : [analyse_parametres.md](analyse_parametres.md).
 | Godot : des habitants entraient dans les maisons par le mur (84 maisons sur 100 n'étaient pas construites) et d'autres disparaissaient au milieu de la rue en s'abritant | corrigé : allées et portes libres, points poussés hors des murs, marche jusqu'à la porte la plus proche |
 | Quelques domiciles du plan tombent dans un bâtiment (école, maison voisine)                                                                                                                  | contourné à l'affichage seulement (Godot) |
 | Des habitants marchaient dans l'eau (jusqu'à 40 cm, puis 20 cm)                                                                                                                              | corrigé : `REGLES_EAU=strict` à 5 cm ; mais les habitants sans escaliers renvoyés chez eux peuvent devenir victimes |
+| Traverser la rivière ailleurs qu'à un pont devait rendre victime | impossible par construction : le plan des rues ne passe la rivière que par les ponts (vérifié, run e817faf9) ; pas de règle « victime » pour ce cas |
+| Une deuxième fenêtre Godot ouverte prenait la carte graphique (OpenJev à 32 s en moyenne) | contourné : une seule fenêtre pendant un run |
+| Un nouveau run effaçait les réglages pas encore appliqués de la page Villageois | corrigé (`admin/index.html`) |
+| La touche G (cellules de crue) ne montrait rien avant le débordement, sans explication | corrigé : message explicatif, cellules plus visibles |
 
 ## 6. Ce qu'on ne peut pas conclure
 

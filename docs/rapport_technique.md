@@ -538,12 +538,19 @@ fait, et ce qui reste. Le détail chiffré est dans [bilan_problemes.md](bilan_p
 | **Spark** | saturation de la mémoire ; sous Windows, lecture impossible sans les outils Hadoop | traitement revu (797 Mo en 95 s) ; jobs lancés dans Docker (`scripts/spark.bat`) | **corrigé** / **contourné** sous Windows |
 | **Ambiguïté sur la « crue de 2019 »** | le corpus cite une crue passée, qui pouvait passer pour un fait réel | le rapport précise qu'il s'agit d'une crue **fictive** du quartier, inventée pour le corpus | **corrigé** |
 | **Démo non reproductible** | la démo PostgreSQL à 100 habitants chargeait un run absent du dépôt ; un fichier SQL en double | la démo utilise `scene_rumeur_100.jsonl`, versionné ; doublon supprimé ; chaque fichier est justifié dans [guide_des_fichiers.md](guide_des_fichiers.md) | **corrigé** |
-| **Des habitants marchaient dans l'eau** | sur les vidéos, des habitants marchaient dans 20 à 40 cm d'eau | `REGLES_EAU=strict` par défaut, seuil à 5 cm : personne n'entre dans une rue inondée, qui est dehors s'abrite ; la consigne `securite-01` du corpus et le prompt le disent ; traverser la rivière hors du pont est mortel (section 6.8) | **corrigé** : 5 cm au plus sous un habitant qui marche (run e817faf9) |
+| **Des habitants marchaient dans l'eau** | sur les vidéos, des habitants marchaient dans 20 à 40 cm d'eau | `REGLES_EAU=strict` par défaut, seuil à 5 cm : personne n'entre dans une rue inondée, qui est dehors s'abrite ; la consigne `securite-01` du corpus et le prompt le disent (section 6.8) | **corrigé** : 5 cm au plus sous un habitant qui marche, avec 10/20 cm on voyait encore 20 cm (run e817faf9) |
+| **Traverser la rivière** | la règle voulue : traverser la rivière ailleurs qu'à un pont, c'est être victime | le plan des rues n'a pas d'autre passage que les ponts : la simulation ne peut pas faire traverser la rivière à pied ; vérifié sur le run e817faf9 (personne hors du Pont Central) | **impossible par construction** ; il n'y a donc pas de règle « victime » pour ce cas |
 | **LLM trop lents pour 56 habitants** | LLM seul : 19 à 35 s en moyenne par décision, p95 jusqu'à 99 s | supervision OpenJev (section 4) ; OpenJev déplacé du processeur vers le GPU ; partage des habitants entre Ollama et Groq | **atténué** : p95 d'une décision vers 21 s |
 | **Ollama saturait la mémoire** | 8 Go de cache par runner, la mémoire montait pendant le run | `LLAMA_ARG_CACHE_RAM: "512"` dans `docker-compose.yml` | **corrigé** |
 | **La simulation se figeait** | quand Kafka ne répondait plus, l'envoi attendait sans fin | envoi limité à 5 s (`KAFKA_DELAI`), puis pause de 30 s ; l'événement reste dans le JSONL | **corrigé** |
 | **Liste des habitants perdue** | Godot ou la page Villageois ouverts en retard ne recevaient plus `run.start` (la passerelle ne garde que 4000 événements) | la passerelle garde `run.start` à part et l'envoie en premier (`gateway/main.py`) | **corrigé** |
 | **Habitants à travers les murs, ou qui disparaissent** | 84 maisons sur 100 n'étaient pas construites (trop près de la rue) ; les habitants abrités disparaissaient sur place | maisons et allées libres, points poussés hors des murs, marche jusqu'à la porte la plus proche (section 7) | **corrigé** à l'affichage |
+| **OpenJev trop lent sur le processeur** | sur le processeur, une réponse d'OpenJev arrivait trop tard pour servir de superviseur | OpenJev déplacé sur la carte graphique | **corrigé** : 496 ms en médiane (run 7721db0c) |
+| **Carte graphique partagée** | une deuxième fenêtre Godot restée ouverte prenait la carte graphique : OpenJev passait à 32 s en moyenne | une seule fenêtre Godot pendant un run ; le script d'enregistrement ferme la sienne à la fin | **contourné** ; le partage avec le rendu 3D reste une limite (11.2) |
+| **Réglages des villageois perdus** | un nouveau run effaçait les réglages pas encore appliqués de la page Villageois (crue, scénario, mode, vitesse, habitants) | la page garde ce qui n'a pas encore été appliqué (`admin/index.html`) | **corrigé** |
+| **Touche G (cellules de crue) sans effet visible** | avant le débordement, la touche ne montrait rien, ce qui laissait croire à une panne | un message explique ce que montrent les cellules, et qu'il n'y a rien à voir avant le débordement ; cellules plus visibles | **corrigé** |
+| **Badge « EN DIRECT » gênant** | le badge restait affiché en permanence | badge seulement avec l'option `--badge=1` (utilisée pour la vidéo, pour montrer si le run est réel et accéléré) | **corrigé** |
+| **Vidéo du rendu** | une première version disait des chiffres faux (nombre d'abrités, vitesse), coupait des moments, et la page Villageois était vide en fin de run | run réel filmé en une seule prise ; la voix ne décrit que ce qui est à l'écran ; chiffres repris de `run.end` ; passerelle corrigée (ligne « Liste des habitants perdue ») | **corrigé** : vidéo de 4 min 43 (run 06b9d9b6) |
 | **Changement de comportement non voulu** | une modification du code pouvait changer les résultats sans qu'on le voie | test de reproductibilité bit à bit (empreintes des runs à règles) et intégration continue à chaque push | **en place** |
 
 ### 11.2 Les limites qui restent
@@ -560,6 +567,9 @@ fait, et ce qui reste. Le détail chiffré est dans [bilan_problemes.md](bilan_p
 - **La règle stricte a un coût.** Les habitants qui ne montent pas d'escaliers, renvoyés chez eux dès 5 cm, peuvent devenir victimes.
 - **Domiciles dans un bâtiment.** Quelques domiciles du plan tombent dans l'école ou une maison voisine. Godot corrige l'affichage ; la simulation, non.
 - **Mesures de la supervision sur un seul run** par réglage.
+- **Traverser la rivière n'est pas modélisé.** Le plan l'empêche ; si un jour un chemin la traversait, aucune règle ne ferait de l'habitant une victime.
+- **Enregistrement vidéo lent et fichiers lourds** (un run de 100 habitants pèse de 4 à 48 Mo ; un enregistrement brut de 5 minutes environ 700 Mo).
+- **Anciennes simulations incomplètes.** Certains paramètres manquent dans les runs les plus anciens (« crue ? » dans le rapport Spark).
 
 ## 12. Reproduire
 

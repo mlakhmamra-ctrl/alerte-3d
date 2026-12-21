@@ -279,7 +279,7 @@ Les étapes restent notre code.
 |---|---|---|
 | `prudent` / `realiste` (l'ancien défaut) | évacuation plus « réaliste » | on voyait des habitants marcher dans 30 à 40 cm d'eau |
 | `strict` à 10 cm (rue) et 20 cm (abri) | | on voyait encore des gens marcher dans 20 cm d'eau |
-| **`strict` à 5 cm** | personne ne marche dans l'eau ; traverser la rivière ailleurs qu'au pont est mortel | les habitants qui ne montent pas d'escaliers, renvoyés chez eux, peuvent devenir victimes |
+| **`strict` à 5 cm** | personne ne marche dans l'eau ; la rivière ne se traverse que par un pont | les habitants qui ne montent pas d'escaliers, renvoyés chez eux, peuvent devenir victimes |
 
 **Décision : `REGLES_EAU=strict` par défaut** (`STRICT_DEPTH = STRICT_SHELTER = 0,05` dans `sim/agents.py`). Personne
 n'entre dans une rue à 5 cm d'eau ; qui est dehors quand l'eau atteint 5 cm s'abrite dans le bâtiment le plus proche.
@@ -526,6 +526,8 @@ et le rejeu donne la même scène.
 - **Certains domiciles du plan tombent dans un bâtiment** (école, maison voisine). Godot les pousse dehors à l'affichage
   (`world_builder.gd`, `push_out`) ; la simulation, elle, n'est pas corrigée.
 - Les mesures de la supervision viennent d'un seul run par réglage.
+- La rivière ne se traverse que par un pont : le plan des rues n'a pas d'autre passage. Il n'y a donc pas de règle « victime » pour une traversée à pied.
+- Toutes les limites rencontrées, avec ce que nous avons fait pour chacune : [rapport technique, section 11](rapport_technique.md#11-limites-rencontrées-et-ce-que-nous-avons-fait).
 
 **Suite conseillée**
 
