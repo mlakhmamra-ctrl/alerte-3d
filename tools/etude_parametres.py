@@ -292,10 +292,13 @@ def controle():
           f"({', '.join(cible)}) pensent avec `qwen2.5` 7b (un sur deux) ou 0.5b, Ollama local, sans supervision ; bras « règles » : les mêmes suivent leurs règles. "
           "p : test exact des signes apparié (permutation sur les graines).\n")
     def ligne(lab, f, fmt="{:.1f}"):
+        """Une ligne du tableau : moyenne de la mesure f dans chaque bras, écart, nombre de graines dans chaque sens, et p apparié."""
         a, b = [f(R[s]) for s in seeds], [f(L[s]) for s in seeds]
         print(f"| {lab} | {fmt.format(statistics.mean(a))} | {fmt.format(statistics.mean(b))} | {statistics.mean(b) - statistics.mean(a):+.2f} | "
               f"{sum(y > x for x, y in zip(a, b))} / {sum(y < x for x, y in zip(a, b))} | {test_apparie(a, b):.3f} |")
-    def sous(r, f): return [f(r, x) for x in cible]
+    def sous(r, f):
+        """La mesure f(r, habitant) pour chacun des habitants concernés (ceux qui ont un LLM dans le bras « LLM »)."""
+        return [f(r, x) for x in cible]
     print("| mesure (moyenne par run) | règles | LLM | écart | graines LLM > / < règles | p |\n|---|---|---|---|---|---|")
     ligne("**toute la population** : au refuge (/100)", lambda r: r["i"]["safe"])
     ligne("à l'abri hors refuge", lambda r: r["i"]["sheltered"])
