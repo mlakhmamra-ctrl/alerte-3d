@@ -1,0 +1,225 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<title>ALERTE 3D : résultats du run</title>
+<style>
+:root{--bg:#f4f6f9;--card:#fff;--ink:#1b2230;--mut:#5d6b7e;--line:#dde3ea;--acc:#0e5a4a;
+--refuge:#1f9d55;--abri:#2f6fd6;--maison:#8a63d2;--route:#e0a100;--victime:#d64545}
+*{box-sizing:border-box}
+body{margin:0;font-family:'Segoe UI',Arial,sans-serif;background:var(--bg);color:var(--ink);font-size:14px}
+header{background:linear-gradient(90deg,#0e5a4a,#16a085);color:#fff;padding:16px 24px}
+header h1{margin:0;font-size:22px}
+header .sub{opacity:.9;margin-top:4px;font-size:13px}
+main{padding:16px 24px;max-width:1700px;margin:auto}
+.tiles{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px;margin-bottom:12px}
+.tile{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:10px 12px}
+.tile .v{font-size:24px;font-weight:700}
+.tile .l{color:var(--mut);font-size:12px}
+.bar{display:flex;height:26px;border-radius:8px;overflow:hidden;margin:6px 0 4px;border:1px solid var(--line)}
+.bar div{color:#fff;font-size:12px;font-weight:600;display:flex;align-items:center;justify-content:center;white-space:nowrap;overflow:hidden}
+.legend{display:flex;gap:14px;flex-wrap:wrap;color:var(--mut);font-size:12px;margin-bottom:14px}
+.dot{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:5px;vertical-align:middle}
+.panel{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:12px 14px;margin-bottom:12px}
+.panel h2{font-size:15px;margin:0 0 8px;color:var(--acc)}
+.grid2{display:grid;grid-template-columns:minmax(560px,1fr) minmax(480px,1.05fr);gap:12px;align-items:start}
+.filters{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:8px}
+.chip{border:1px solid var(--line);background:#fff;border-radius:16px;padding:4px 10px;cursor:pointer;font-size:12px}
+.chip.on{background:var(--acc);color:#fff;border-color:var(--acc)}
+input,select{border:1px solid var(--line);border-radius:6px;padding:5px 8px;font:inherit}
+.tablewrap{max-height:70vh;overflow:auto;border:1px solid var(--line);border-radius:8px}
+table{border-collapse:collapse;width:100%;font-size:13px}
+th{position:sticky;top:0;background:#eef3f1;text-align:left;cursor:pointer;user-select:none;padding:6px 8px;border-bottom:1px solid var(--line);white-space:nowrap}
+td{padding:5px 8px;border-bottom:1px solid #eef1f4;vertical-align:top}
+tr.row{cursor:pointer}
+tr.row:hover td{background:#f3f8f6}
+tr.sel td{background:#e1f2ec!important}
+.badge{display:inline-block;border-radius:10px;padding:1px 8px;font-size:11px;font-weight:600;color:#fff;white-space:nowrap}
+.eng{display:inline-block;white-space:nowrap;border-radius:4px;padding:0 6px;font-size:11px;border:1px solid var(--line);color:var(--mut)}
+.eng.big{border-color:#7b3fbf;color:#7b3fbf}.eng.small{border-color:#c06b00;color:#c06b00}
+#detail{position:sticky;top:12px;max-height:calc(100vh - 24px);overflow:auto}
+.why{background:#eafaf5;border:1px solid #a8dccb;border-radius:8px;padding:8px 10px;margin:8px 0}
+.why.victime{background:#fdeeee;border-color:#efb3b3}
+.kv{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:4px 12px;font-size:12px;margin:6px 0}
+.kv b{color:var(--mut);font-weight:600}
+.tl{border-left:2px solid var(--line);margin:6px 0 6px 6px;padding-left:10px}
+.ev{margin:5px 0;font-size:13px}
+.ev .t{color:var(--mut);font-family:Consolas,monospace;font-size:12px;margin-right:6px}
+.ev.think{background:#f7f9fc;border:1px solid #e6ebf2;border-radius:6px;padding:5px 8px}
+.ev.safe{color:#16733f}.ev.danger{color:#b22f2f;font-weight:600}.ev.move{color:#1f4fa8}.ev.obs{color:#6b5a00}.ev.reroute{color:#7a6a99}
+.ev.belief{color:var(--mut);font-size:12px}
+.ret{font-size:12px;color:#445;margin:3px 0 0 8px}
+.ret li{margin:2px 0}
+pre{white-space:pre-wrap;background:#1e2a33;color:#e6edf3;border-radius:6px;padding:8px 10px;font-size:12px;max-height:340px;overflow:auto}
+details{margin:6px 0}
+summary{cursor:pointer;font-weight:600;color:var(--acc)}
+.note{color:var(--mut);font-size:12px;font-style:italic}
+.muted{color:var(--mut)}
+.sup{font-size:12px;color:#7a4b00;background:#fff4dc;border-left:3px solid #e0a020;padding:2px 6px;margin:3px 0}
+</style>
+</head>
+<body>
+<header>
+  <h1 id="titre">Résultats du run</h1>
+  <div class="sub" id="soustitre"></div>
+  <div class="sub" id="etatpage"></div>
+  <div class="sub"><a id="lien-comparer" href="comparaison.html" style="color:#fff;font-weight:600">Comparer ce run avec d'autres runs →</a>
+    <span style="opacity:.8">(page refaite par le bouton « Comparer les runs (Y) » de Godot, ou python tools/comparer.py)</span></div>
+</header>
+<main>
+  <div class="tiles" id="tiles"></div>
+  <div class="panel">
+    <h2 id="titresort">Le sort des habitants à la fin du run</h2>
+    <div class="bar" id="bar"></div>
+    <div class="legend" id="legend"></div>
+    <div class="muted" id="lecture"></div>
+  </div>
+  <div class="grid2">
+    <div class="panel">
+      <h2>Les habitants (cliquer sur une ligne pour voir sa fiche)</h2>
+      <div class="filters" id="filters"></div>
+      <div class="tablewrap"><table id="tab"><thead></thead><tbody></tbody></table></div>
+    </div>
+    <div class="panel" id="detail"><div class="muted">Choisis un habitant dans le tableau pour voir ses décisions, ses messages, ses prompts et pourquoi il a survécu (ou non).</div></div>
+  </div>
+</main>
+<script>
+const D = /*DONNEES*/null;
+const ISSUES = {refuge:["au refuge","--refuge"], abri:["à l'abri (étage, chez soi ou ailleurs)","--abri"], maison:["resté chez soi","--maison"], route:["encore en route","--route"], victime:["victime","--victime"]};
+const col = k => getComputedStyle(document.documentElement).getPropertyValue((ISSUES[k]||["","--mut"])[1]);
+const ENG = {rule:"règles", big:"LLM grand", small:"LLM petit"};
+const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+const pct = x => x == null ? "–" : Math.round(x * 100) + " %";
+const SUP = s => s.mode === "openjev_seul" ? `OpenJev a décidé seul (sûr à ${Math.round(100 * s.confiance)} %) : pas d'appel au LLM`
+  : s.mode === "escalade" ? `OpenJev pas assez sûr (${Math.round(100 * s.confiance)} %, proposait « ${s.openjev} ») : le LLM a décidé`
+  : `Secours OpenJev : LLM ${s.raison === "retard" ? "en retard" : s.raison === "LLM encore occupé" ? "encore occupé par la décision précédente" : "invalide"}, la décision d'OpenJev est appliquée tout de suite`;
+const I = D.info, ind = I.ind || {}, L = I.llm || {};
+
+document.getElementById("titre").textContent = `Résultats du run ${I.run}`;
+document.getElementById("lien-comparer").href = "comparaison.html#" + encodeURIComponent(I.run);   // ce run coché d'office
+document.getElementById("soustitre").textContent =
+  `scénario ${I.scenario} · mode ${I.mode} · ${I.n} habitants dont ${(I.llm_agents||[]).length} LLM · ` +
+  `modèles ${I.models ? I.models.big + " / " + I.models.small : "–"} · ${(I.apis||[]).join(", ")} · ${I.crue || ""} · ` +
+  `rumeur ${I.rumor_at || "–"}, pont fermé ${I.bridge_close || "jamais"}, évacuation ${I.update_at || "–"}` + (I.fin ? "" : " · run non terminé");
+
+if (!I.fin) document.getElementById("titresort").textContent = "Le sort des habitants en ce moment (run en cours)";
+const compte = {}; D.agents.forEach(a => compte[a.issue] = (compte[a.issue] || 0) + 1);
+const vivants = D.agents.length - (compte.victime || 0);
+const tiles = [
+  [vivants + " / " + D.agents.length, I.fin ? "ont survécu" : "en vie pour l'instant"],
+  [compte.refuge || 0, "arrivés au refuge"],
+  [compte.abri || 0, "à l'abri ailleurs"],
+  [compte.maison || 0, "restés chez eux"],
+  [compte.victime || 0, "victimes"],
+  [pct(ind.common_context_avg), "contexte commun moyen"],
+  [pct(ind.exact_bridge), "ont juste sur l'état du pont"],
+  [ind.depart_delay_avg != null ? ind.depart_delay_avg + " min" : "–", "délai moyen de départ"],
+  [L.calls_total ?? "–", "appels LLM"],
+  [L.avg_latency_ms ? Math.round(L.avg_latency_ms / 1000) + " s" : "–", "latence LLM moyenne"],
+  [L.tokens_in != null ? Math.round((L.tokens_in + L.tokens_out) / 1000) + " k" : "–", "tokens au total"],
+  [L.incidents ?? "–", "incidents LLM (repli règles)"],
+];
+if (L.avg_decision_ms) tiles.push([(L.avg_decision_ms / 1000).toFixed(1) + " s", "durée moyenne d'une décision LLM"]);
+if (L.supervision) tiles.push(
+  [L.supervision.appels, `décisions vérifiées par OpenJev (médiane ${L.supervision.med_ms ?? L.supervision.avg_ms} ms)`],
+  [L.supervision.seul, "OpenJev sûr : décidé seul"],
+  [L.supervision.secours, "secours OpenJev (LLM en retard ou invalide)"]);
+document.getElementById("tiles").innerHTML = tiles.map(([v, l]) => `<div class="tile"><div class="v">${esc(v)}</div><div class="l">${esc(l)}</div></div>`).join("");
+
+const ordre = ["refuge", "abri", "maison", "route", "victime"];
+document.getElementById("bar").innerHTML = ordre.filter(k => compte[k]).map(k =>
+  `<div style="width:${100 * compte[k] / D.agents.length}%;background:${col(k)}" title="${ISSUES[k][0]} : ${compte[k]}">${compte[k]}</div>`).join("");
+document.getElementById("legend").innerHTML = ordre.filter(k => compte[k]).map(k =>
+  `<span><span class="dot" style="background:${col(k)}"></span>${ISSUES[k][0]} (${compte[k]})</span>`).join("");
+document.getElementById("lecture").textContent =
+  `${ind.departed ?? "?"} habitants sont partis. Dégâts : ${ind.damage ? Object.entries(ind.damage).map(([k, v]) => v + " maisons " + k).join(", ") : "–"}. ` +
+  `Danger compris par ${pct(ind.exact_danger)} des habitants, bon refuge pour ${pct(ind.exact_refuge)}.`;
+
+// ---------- tableau ----------
+const COLS = [["id","id"],["nom","nom"],["moteur","moteur"],["issue","sort final"],["refuge","refuge"],["t_dep","départ"],["t_arr","arrivée"],["eau_max","eau max (cm)"],["n_think","décisions"],["n_say","messages envoyés"],["n_recus","reçus"]];
+let filtreIssue = null, filtreMoteur = "", recherche = "", tri = ["id", 1], choisi = null;
+const thead = document.querySelector("#tab thead"), tbody = document.querySelector("#tab tbody");
+thead.innerHTML = "<tr>" + COLS.map(([k, l]) => `<th data-k="${k}">${l}</th>`).join("") + "</tr>";
+thead.onclick = e => { const k = e.target.dataset.k; if (!k) return; tri = [k, tri[0] === k ? -tri[1] : 1]; rendre(); };
+const f = document.getElementById("filters");
+f.innerHTML = `<span class="chip on" data-i="">tous</span>` + ordre.filter(k => compte[k]).map(k => `<span class="chip" data-i="${k}"><span class="dot" style="background:${col(k)}"></span>${ISSUES[k][0]}</span>`).join("") +
+  `<select id="mot"><option value="">tous les moteurs</option><option value="rule">règles</option><option value="big">LLM grand</option><option value="small">LLM petit</option></select>` +
+  `<input id="q" placeholder="chercher un nom, un id…" size="18">`;
+f.querySelectorAll(".chip").forEach(c => c.onclick = () => { filtreIssue = c.dataset.i || null; f.querySelectorAll(".chip").forEach(x => x.classList.toggle("on", x === c)); rendre(); });
+document.getElementById("mot").onchange = e => { filtreMoteur = e.target.value; rendre(); };
+document.getElementById("q").oninput = e => { recherche = e.target.value.toLowerCase(); rendre(); };
+
+function rendre() {
+  const [k, s] = tri;
+  const liste = D.agents.filter(a => (!filtreIssue || a.issue === filtreIssue) && (!filtreMoteur || a.moteur === filtreMoteur) &&
+    (!recherche || (a.id + " " + a.nom + " " + a.situation).toLowerCase().includes(recherche)))
+    .sort((a, b) => { const x = a[k] ?? "", y = b[k] ?? ""; return (typeof x === "number" && typeof y === "number" ? x - y : String(x).localeCompare(String(y), "fr", {numeric: true})) * s; });
+  tbody.innerHTML = liste.map(a => `<tr class="row${a.id === choisi ? " sel" : ""}" data-id="${a.id}">` +
+    `<td>${a.id}</td><td>${esc(a.nom)}</td><td><span class="eng ${a.moteur}">${ENG[a.moteur] || a.moteur}</span></td>` +
+    `<td><span class="badge" style="background:${col(a.issue)}">${(ISSUES[a.issue] || [a.issue])[0]}</span></td>` +
+    `<td>${esc(a.refuge)}</td><td>${a.t_dep || "–"}</td><td>${a.t_arr || "–"}</td><td>${a.eau_max}</td><td>${a.n_think}${a.n_llm ? ` <span class="muted">(${a.n_llm} LLM)</span>` : ""}</td><td>${a.n_say}</td><td>${a.n_recus}</td></tr>`).join("");
+}
+tbody.onclick = e => { const tr = e.target.closest("tr"); if (tr) montrer(tr.dataset.id); };
+rendre();
+
+// ---------- fiche d'un habitant ----------
+var montrer = function (id) {
+  choisi = id; rendre();
+  const a = D.agents.find(x => x.id === id), r = a.regles || {};
+  const bool = v => v ? "oui" : "non";
+  let h = `<h2>${esc(a.nom)} (${a.id}) <span class="eng ${a.moteur}">${ENG[a.moteur] || a.moteur}${a.model ? " · " + esc(a.model) : ""}</span> ` +
+    `<span class="badge" style="background:${col(a.issue)}">${(ISSUES[a.issue] || [a.issue])[0]}</span></h2>` +
+    `<div class="muted">${esc(a.situation)}</div>` +
+    `<div class="why ${a.issue === "victime" ? "victime" : ""}"><b>Pourquoi :</b> ${esc(a.pourquoi)}</div>` +
+    `<div class="kv">` +
+    [["confiance mairie", r.trust_off + "/5"], ["confiance voisins", r.trust_nb + "/5"], ["seuil de départ", r.threshold], ["préparation", r.prep + " min"],
+     ["confirmations exigées", r.needs_conf], ["mobilité", r.mob], ["sans escalier", bool(r.no_stairs)], ["veut voir l'eau", bool(r.local_obs)],
+     ["connaît le détour", bool(r.knows_detour)], ["vérifie", bool(r.verifier)], ["relaie", r.relay], ["foyer", a.famille],
+     ["à charge", (a.dependants || []).join(", ") || "–"], ["canaux", (a.canaux || []).join(", ")], ["contacts", (a.contacts || []).join(", ")],
+     ["croyance finale", a.croyance ? `pont ${a.croyance.bridge}, ${a.croyance.refuge}, danger ${a.croyance.danger ? "oui" : "non"}` : "–"],
+     ["se prépare à", a.t_prep || "–"], ["part à", a.t_dep || "–"], ["arrive à", a.t_arr || "–"], ["eau vue au plus", a.eau_max + " cm"],
+     ["mouillé", a.mouille != null ? a.mouille + " min" : "–"], ["dégâts maison", a.maison || "aucun"]]
+    .map(([k, v]) => `<div><b>${k}</b><br>${esc(v)}</div>`).join("") + `</div>`;
+
+  if (a.prompts.length) {
+    h += `<h2>Prompts envoyés au LLM (${a.prompts.length})</h2>`;
+    a.prompts.forEach(p => h += `<details><summary>${p.t} — réponse ${p.valide === "True" || p.valide === true ? "valide" : "rejetée"}</summary>` +
+      `<div class="note">Message système</div><pre>${esc(p.systeme)}</pre><div class="note">Prompt (la situation)</div><pre>${esc(p.prompt)}</pre>` +
+      `<div class="note">Réponse brute du LLM</div><pre>${esc(p.reponse)}</pre>` +
+      (p.regles ? `<div class="note">Ce que les règles auraient fait</div><pre>${esc(JSON.stringify(p.regles, null, 1))}</pre>` : "") + `</details>`);
+  } else if (a.moteur !== "rule") {
+    h += `<p class="note">Le prompt complet n'est enregistré que pour les habitants suivis (variable SCENE). Pour celui-ci, chaque décision LLM ci-dessous montre la question posée au RAG et les souvenirs ou documents retrouvés, c'est-à-dire ce que le prompt contenait.</p>`;
+  } else {
+    h += `<p class="note">Habitant à règles : pas de prompt. Chaque décision ci-dessous montre le calcul des règles (risque comparé à son seuil).</p>`;
+  }
+
+  h += `<h2>Ce qu'il a vécu, minute par minute</h2><div class="tl">` + a.ev.map(e => {
+    if (e.k !== "think") return `<div class="ev ${e.k}"><span class="t">${e.t}</span>${esc(e.txt)}</div>`;
+    let s = `<div class="ev think"><span class="t">${e.t}</span><b>décide : ${esc(e.action)}</b> <span class="eng ${e.dec}">${ENG[e.dec] || e.dec}</span>` +
+      (e.lat ? ` <span class="muted">${(e.lat / 1000).toFixed(1)} s</span>` : "") + (e.risk != null ? ` <span class="muted">risque ${e.risk}</span>` : "") +
+      (e.api ? ` <span class="muted">via ${esc(e.api)}</span>` : "") + `<div>« ${esc(e.why)} »</div>`;
+    if (e.sup) s += `<div class="sup">${esc(SUP(e.sup))}</div>`;
+    if (e.chemin) s += `<div class="muted" style="font-size:12px">graphe : ${e.chemin.join(" → ")}</div>`;
+    if (e.query) s += `<div class="muted" style="font-size:12px">question au RAG : « ${esc(e.query)} »</div>`;
+    if (e.ret && e.ret.length) s += `<ul class="ret">` + e.ret.map(x => `<li>${esc(x)}</li>`).join("") + `</ul>`;
+    if (e.fiab && e.fiab.length) s += `<div class="muted" style="font-size:12px">documents peu fiables retrouvés : ${e.fiab.join(", ")}</div>`;
+    return s + `</div>`;
+  }).join("") + `</div>`;
+
+  h += `<details><summary>Messages reçus (${a.recus.length})</summary><div class="tl">` +
+    (a.recus.map(m => `<div class="ev"><span class="t">${m.t}</span><b>${esc(m.de)}</b> <span class="muted">[${esc(m.kind)}${m.canal ? ", " + esc(m.canal) : ""}]</span> « ${esc(m.txt)} »</div>`).join("") || `<div class="muted">aucun</div>`) +
+    `</div></details>`;
+  const d = document.getElementById("detail"); d.innerHTML = h; d.scrollTop = 0;
+}
+// suivi en direct : la page se recharge toute seule et garde l'habitant ouvert (dans l'adresse, après #)
+document.getElementById("etatpage").textContent = `fichier ${I.fichier} · page faite à ${I.genere}` +
+  (I.fin ? " · run terminé" : " · RUN EN COURS : la page se met à jour toute seule toutes les 10 s");
+const voulu = decodeURIComponent(location.hash.slice(1));
+const premier = D.agents.find(a => a.id === voulu) || D.agents.find(a => a.prompts.length) || D.agents[0];
+if (premier) montrer(premier.id);
+const _montrer = montrer;
+montrer = id => { history.replaceState(null, "", "#" + id); _montrer(id); };
+if (!I.fin) setInterval(() => location.reload(), 10000);   // run en cours : tools/resultats.py --suivre refait la page
+</script>
+</body>
+</html>

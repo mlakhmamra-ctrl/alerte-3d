@@ -41,7 +41,7 @@ Le schéma montre les **composants** (cases simples), les **lieux de stockage** 
  │  ┌─────────────────┐  HTTP JSON   ┌───────────────────────────┐   SQL   ╔════════════════════╗  │
  │  │ ollama          │ ◄──────────► │ sim  (Python, asyncio)    │ ──────► ║ PostgreSQL         ║  │
  │  │ qwen2.5 7b, 0.5b│  ou API      │ monde : crue, rues        │ ◄────── ║ + pgvector         ║  │
- │  │ nomic-embed-text│  compatible  │ 100 habitants, dont 20 LLM│   RAG   ║ mémoire, messages, ║  │
+ │  │ nomic-embed-text│  compatible  │ 100 habitants, 20 à 56 LLM│   RAG   ║ mémoire, messages, ║  │
  │  └─────────────────┘  OpenAI      │ graphe LangGraph          │         ║ corpus (port 5440) ║  │
  │  ╔═════════════════╗              └──┬───────────▲─────────┬──┘         ╚════════════════════╝  │
  │  ║ volume ollama   ║                 │           │         │ chaque événement                   │
@@ -71,13 +71,36 @@ Le schéma montre les **composants** (cases simples), les **lieux de stockage** 
  └────────────────────────────┘
 ```
 
+Hors de ce Docker, deux services optionnels, réglés dans `.env` (`LLM_BACKENDS`, `LLM_REPARTITION`, `LLM_SUPERVISEUR`) :
+
+```
+ ┌────────────────────────────────┐  POST /v1/systemone  ┌───────────────────────┐  HTTPS, API compatible OpenAI ┌───────────────────────┐
+ │ OpenJev (autre docker compose, │ ◄─────────────────── │ sim : décision d'un   │ ────────────────────────────► │ Groq (cloud)          │
+ │ sur le GPU), port 8080         │ ───────────────────► │ habitant LLM          │ ◄──────────────────────────── │ gpt-oss-120b, qwen3   │
+ │ modèle Laya 1.0 : répond en    │  une probabilité     │ (sim/agents.py,       │  réponse JSON                 │ la moitié des LLM     │
+ │ premier, superviseur           │  par action          │  sim/llm.py)          │                               │ (LLM_REPARTITION)     │
+ └────────────────────────────────┘                      └───────────────────────┘                               └───────────────────────┘
+```
+
+- **Ollama** (local) et **Groq** (cloud) font raisonner les habitants LLM. Avec `LLM_REPARTITION=local,groq`, ils se les
+  partagent : sur les runs des vidéos (`LLM_EXTRA=46`, 56 habitants LLM sur 100), 28 vont à Ollama et 28 à Groq. Si une
+  API tombe, l'appel bascule sur l'autre (`api_fallbacks`).
+- **OpenJev** (https://github.com/razorback16/openjev) ne rédige pas de texte : il donne une probabilité pour chaque
+  action, en un seul passage. Il sert de **superviseur** (`LLM_SUPERVISEUR=openjev`, section 3.8). Il tourne dans son
+  propre docker compose ; la simulation le joint par `host.docker.internal:8080`.
+- Les valeurs par défaut du dépôt restent : 20 habitants LLM, Ollama seul, pas de superviseur.
+
 Les topics et le schéma de chaque message sont dans le [contrat d'événements](evenements.md).
 
 Le chemin d'une décision :
 
 1. L'eau monte (`flood.update`). Karim (A04) voit 12 cm d'eau devant chez lui.
 2. La simulation construit son « prompt » : sa situation, ses derniers messages, ses souvenirs, les documents retrouvés par le RAG.
-3. Ollama répond en JSON : croyances, risque, action (`partir`), itinéraire (`passage_hauteurs`), justification, message aux contacts.
+3. Avec la supervision (`LLM_SUPERVISEUR=openjev`), OpenJev répond d'abord. Si son action est valide et assez sûre
+   (probabilité ≥ `LLM_SUPERVISION_SEUIL`, 0,35), elle est appliquée sans appel au LLM (`openjev_seul`). Sinon, le LLM de
+   l'habitant a `LLM_SUPERVISION_DELAI` secondes (20) : il répond (`escalade`) ou, en retard ou invalide, la réponse
+   d'OpenJev est appliquée (`secours_openjev`, incident `llm_retard`).
+   Le LLM (Ollama ou Groq) répond en JSON : croyances, risque, action (`partir`), itinéraire (`passage_hauteurs`), justification, message aux contacts.
 4. Le code Python vérifie ce JSON, applique l'action (calcul du chemin, marche), publie `agent.think` puis `agent.depart` dans Kafka.
 5. La passerelle lit Kafka, vérifie le schéma, met à jour les indicateurs et envoie tout à Godot.
 6. Godot fait marcher le personnage, dessine l'impulsion du message vers Maya et Nora, et met à jour le panneau.
@@ -177,6 +200,11 @@ voisins), les 80 autres à règles explicites. Un habitant LLM qui échoue repas
   minute contre 66** avec les réglages du processeur (2 en parallèle, cache f16).
 - Démo accélérée : latence moyenne **5,7 s** (p95 11 s) par appel.
 
+**Ajout (décembre 2026) : Ollama et Groq ensemble.** Avec 56 habitants LLM, Ollama seul ne suit pas : `LLM_REPARTITION=local,groq`
+partage les habitants entre les deux API (28 / 28). Modèles Groq : `openai/gpt-oss-120b` (grand) et `qwen/qwen3.8-27b` (petit).
+**Mesure** (run e817faf9) : 317 appels Ollama, mais **11 seulement** à Groq. Groq refuse souvent la sortie
+(erreur http 400 « Failed to validate JSON ») et l'appel bascule sur Ollama (`api_fallbacks` de 15 à 28 par run). Voir les limites (section 11).
+
 ### 3.5 La mémoire et le RAG : PostgreSQL avec pgvector
 
 | option | pour | contre |
@@ -222,17 +250,68 @@ Les étapes restent notre code.
 **Mesures :** le run à 100 habitants pèse 17 Mo. Spark relit **797 Mo, 1 074 348 événements et 220 runs en 95 s**
 ([spark.md](spark.md)). Le rejeu ne fait aucun appel LLM : il relit le fichier.
 
+### 3.8 La supervision : OpenJev répond d'abord, le LLM seulement si besoin
+
+| option | pour | contre |
+|---|---|---|
+| LLM seul (Ollama ou Groq) | texte riche, justification | lent : 20 à 35 s en moyenne par décision quand 56 habitants pensent, p95 jusqu'à 99 s |
+| OpenJev seul | une réponse en moins d'une seconde | pas de texte, confiance faible (18 à 35 % sur l'action choisie) |
+| **OpenJev d'abord, le LLM si OpenJev doute, OpenJev en secours si le LLM tarde** | toujours une décision à temps, le LLM garde les cas difficiles | deux services à faire tourner |
+
+**Décision : supervision OpenJev** (`LLM_SUPERVISEUR=openjev`, seuil 0,35, délai 20 s). Chaque décision dit dans
+`agent.think` comment elle a été prise (`supervision` : `openjev_seul`, `escalade` ou `secours_openjev`) : voir
+[evenements.md](evenements.md). OpenJev tourne sur le GPU : sur le processeur, il était trop lent.
+
+**Mesures** (runs enregistrés, 100 habitants dont 56 LLM) :
+
+| run | appels OpenJev / Ollama / Groq | `seul` / `escalade` / `secours` | décision : moyenne, p95 | LLM seul : moyenne, p95 |
+|---|---|---|---|---|
+| 7c5ce863 (eau `realiste`) | 322 / 278 / 8 | 29 / 170 / 123 | 11,6 s, 20,5 s | 19,4 s, 50 s |
+| 7721db0c (eau `strict` 10/20 cm) | 354 appels | 18 / 112 / 224 | 13,4 s, 21,1 s | 34,6 s, 99 s |
+| e817faf9 (eau `strict` 5 cm) | 402 / 317 / 11 | 27 / 162 / 213 | 11,7 s, 21,0 s | 28,3 s |
+| c254a3af (vidéo du rendu, ×20 puis ×60, GPU partagé avec Godot et l'enregistrement) | 186 / 24 / 0 | 18 / 5 / 162 | 24,8 s, 43,8 s | 52,3 s, 105 s |
+
+- Une réponse de Laya (le modèle d'OpenJev) prend **496 ms** en médiane (run 7721db0c). Avec la supervision, le p95 d'une décision
+  reste près du délai de 20 s, au lieu de 50 à 99 s.
+- OpenJev décide seul dans **5 à 8 %** des cas seulement : sa confiance dépasse rarement le seuil.
+- Chaque mesure vient d'un seul run.
+
+### 3.9 La règle de l'eau : personne ne marche dans l'eau
+
+| option | pour | contre |
+|---|---|---|
+| `prudent` / `realiste` (l'ancien défaut) | évacuation plus « réaliste » | on voyait des habitants marcher dans 30 à 40 cm d'eau |
+| `strict` à 10 cm (rue) et 20 cm (abri) | | on voyait encore des gens marcher dans 20 cm d'eau |
+| **`strict` à 5 cm** | personne ne marche dans l'eau ; traverser la rivière ailleurs qu'au pont est mortel | les habitants qui ne montent pas d'escaliers, renvoyés chez eux, peuvent devenir victimes |
+
+**Décision : `REGLES_EAU=strict` par défaut** (`STRICT_DEPTH = STRICT_SHELTER = 0,05` dans `sim/agents.py`). Personne
+n'entre dans une rue à 5 cm d'eau ; qui est dehors quand l'eau atteint 5 cm s'abrite dans le bâtiment le plus proche.
+La consigne `securite-01` du corpus et le prompt des habitants LLM le disent aussi.
+
+**Mesures :** run e817faf9 : hauteur d'eau maximale sous un habitant qui marche **5 cm** (20 cm avec le réglage 10/20) ;
+personne ne traverse la rivière hors du Pont Central ; 22 au refuge, 76 à l'abri, 1 victime (A99, sans escaliers).
+Sans LLM, graine 1 : 1 habitant pris dans l'eau au lieu de 23, 2 victimes au lieu de 5. Tests : `tests/test_unitaires.py`.
+
+### 3.10 La robustesse pendant les longs runs
+
+| problème vu | décision | mesure |
+|---|---|---|
+| La simulation se figeait quand Kafka ne répondait plus | envoi Kafka limité à `KAFKA_DELAI` (5 s), puis pause de 30 s ; l'événement reste dans le JSONL | plus de blocage sur les runs suivants |
+| Ollama remplissait la mémoire (8 Go de cache par runner) | `LLAMA_ARG_CACHE_RAM: "512"` dans `docker-compose.yml` | mémoire stable sur un run complet |
+| Godot ouvert en retard (ou page Villageois) ne recevait pas la liste des habitants | la passerelle garde `run.start` à part, hors de la mémoire des 4000 derniers événements | vérifié : le premier message reçu est `run.start` |
+
 ### La passerelle
 
 Pourquoi une **passerelle** entre Kafka et Godot : Godot ne parle pas le protocole Kafka. La passerelle lit Kafka,
 vérifie chaque événement, met les mauvais dans `alerte.dlq`, calcule les indicateurs (B2) et pousse le tout en
-WebSocket, que Godot sait lire nativement. Elle garde aussi en mémoire le début du run, donc si vous ouvrez Godot en
-retard, il rattrape l'état.
+WebSocket, que Godot sait lire nativement. Elle garde aussi l'événement `run.start` (à part), les 4000 derniers
+événements et le dernier état du monde : si vous ouvrez Godot ou la page Villageois en retard, ils rattrapent l'état.
 
 ## 4. Les agents : qui pense avec un LLM, qui suit des règles
 
 La fiche donne 12 habitants. Quatre raisonnent avec un LLM, huit suivent des règles (exigence A6). Par défaut, la
 simulation ajoute 88 voisins générés (`N_AGENTS=100`), dont 16 avec un LLM (`LLM_EXTRA=16`) : 20 habitants LLM sur 100.
+Pour les vidéos, `LLM_EXTRA=46` : 56 habitants LLM sur 100 (28 sur Ollama, 28 sur Groq), supervisés par OpenJev.
 Le tableau ci-dessous donne les 12 de la fiche ; le corpus complet est dans [corpus.md](corpus.md).
 
 | id            | nom             | situation (fiche)                     | moteur              | règle ou raison du choix                                                |
@@ -441,6 +520,15 @@ et le rejeu donne la même scène.
 - Le rendu 3D fonctionne avec une carte graphique (Vulkan, vidéos enregistrées en 1600 × 900). La fluidité en direct n'a pas été mesurée : pendant un enregistrement, Godot ne tourne pas en temps réel.
 - L'étude des paramètres ne porte que sur des runs à règles. La comparaison LLM / règles est trop petite pour conclure --(3 runs LLM et 5 runs à règles par condition). Les comparaisons grand / petit modèle et sync / async restent à faire.
 - L'énergie n'est pas mesurée (E4 la demande « quand elle est mesurable »).
+- **OpenJev doute souvent** : sa confiance sur l'action choisie est de 18 à 35 %. Il ne décide seul que dans 5 à 8 % des
+  cas ; le reste passe par le LLM ou par le secours.
+- **Groq sert peu** : il refuse souvent la sortie JSON (http 400 « Failed to validate JSON ») et l'appel bascule sur Ollama.
+- **Les LLM ralentissent quand le GPU est partagé** avec le rendu 3D et l'enregistrement, et en accéléré (×20, ×60) :
+  sur le run de la vidéo (c254a3af), la plupart des décisions sont des secours d'OpenJev (162 sur 186).
+- **La règle stricte a un coût** : les habitants qui ne montent pas d'escaliers, renvoyés chez eux à 5 cm, peuvent devenir victimes.
+- **Certains domiciles du plan tombent dans un bâtiment** (école, maison voisine). Godot les pousse dehors à l'affichage
+  (`world_builder.gd`, `push_out`) ; la simulation, elle, n'est pas corrigée.
+- Les mesures de la supervision viennent d'un seul run par réglage.
 
 **Suite conseillée**
 

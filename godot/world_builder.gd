@@ -8,6 +8,7 @@ var edges := []
 var refuges := []
 var rng := RandomNumberGenerator.new()
 var blockers := []          # rectangles occupés (x0, z0, x1, z1) pour placer maisons et arbres sans chevauchement
+var doors := []             # allées des habitants [rue, porte] : aucune maison ne doit les couvrir
 var noise_a: NoiseTexture2D
 var noise_b: NoiseTexture2D
 var noise_c: NoiseTexture2D
@@ -24,6 +25,8 @@ var siren_mesh: MeshInstance3D
 var refuge_labels := {}
 var refuge_rims := {}
 var house_walls := {}       # identifiant d'habitant -> [matériau des murs de sa maison, couleur d'origine] (teinte des dégâts)
+var walls := []             # murs pleins [centre Vector2, angle, demi-largeur, demi-profondeur] : maisons, refuges, poste
+var house_doors := []       # devant la porte de chaque maison du quartier (Vector2) : on y entre pour se mettre à l'abri
 const DAMAGE_COL := {"legers": Color("e8c547"), "graves": Color("e8862a"), "sinistree": Color("c8323a")}
 var refuge_slots := {}      # une lanterne par place du refuge : allumée = place occupée (pas de texte)
 var labels := []            # tous les textes 3D, cachés par défaut (consigne : pas de texte dans la visualisation)
@@ -209,6 +212,8 @@ func build(d: Dictionary) -> void:
 	lamps.clear()
 	foliage_mats.clear()
 	house_walls.clear()
+	house_doors.clear()
+	walls.clear()
 	refuge_labels.clear()
 	refuge_rims.clear()
 	refuge_slots.clear()
@@ -246,6 +251,8 @@ func build(d: Dictionary) -> void:
 	for r in refuges:
 		_refuge(r)
 	_houses(d["agents"])
+	for dd in doors:                           # ni arbre ni mobilier sur le chemin de la porte
+		block(min(dd[0].x, dd[1].x) - 0.8, min(dd[0].y, dd[1].y) - 0.8, max(dd[0].x, dd[1].x) + 0.8, max(dd[0].y, dd[1].y) + 0.8)
 	_trees()
 	_street_furniture()
 	_outskirts()
@@ -587,6 +594,7 @@ func _place_and_poste() -> void:
 	p.position = poste_pos
 	add_child(p)
 	box(p, Vector3(8, 4.5, 6), mat(Color("d9d3c4")), Vector3(0, 2.25, 0))
+	walls.append([Vector2(poste_pos.x, poste_pos.z), 0.0, 4.0, 3.0])
 	box(p, Vector3(8.4, 0.4, 6.4), mat(Color("5b6470")), Vector3(0, 4.7, 0))
 	box(p, Vector3(1.4, 2.3, 0.1), mat(Color("2c3e50")), Vector3(0, 1.15, -3.02))
 	for x in [-2.6, 2.6]:
@@ -623,6 +631,7 @@ func _school() -> void:
 	p.position = Vector3(c.x, h_at(c.x, c.y), c.y)
 	add_child(p)
 	box(p, Vector3(22, 7.5, 16), mat(Color("e8dcc0")), Vector3(0, 3.75, 0))
+	walls.append([c, 0.0, 11.0, 8.0])
 	box(p, Vector3(22.6, 0.5, 16.6), mat(Color("8c3b2e")), Vector3(0, 7.75, 0))
 	box(p, Vector3(4, 2.8, 0.2), mat(Color("4a5a6a")), Vector3(-11.05, 1.4, 0), PI * 0.5)
 	_windows(p, 22, 16, 7.5, 2)
@@ -640,6 +649,7 @@ func _gym() -> void:
 	p.position = Vector3(c.x, h_at(c.x, c.y), c.y)
 	add_child(p)
 	box(p, Vector3(26, 6.5, 18), mat(Color("c9d4dc")), Vector3(0, 3.25, 0))
+	walls.append([c, 0.0, 13.0, 9.0])
 	var roof := MeshInstance3D.new()
 	var cm := CylinderMesh.new()
 	cm.top_radius = 9.2
@@ -666,6 +676,7 @@ func _hall(c: Vector2, size: Vector3, wall: Color, roof: Color, label: String) -
 	p.position = Vector3(c.x, h_at(c.x, c.y), c.y)
 	add_child(p)
 	box(p, size, mat(wall), Vector3(0, size.y * 0.5, 0))
+	walls.append([c, 0.0, size.x * 0.5, size.z * 0.5])
 	box(p, Vector3(size.x + 0.6, 0.5, size.z + 0.6), mat(roof), Vector3(0, size.y + 0.25, 0))
 	_windows(p, size.x, size.z, size.y, 2)
 	text3d(p, label, Vector3(0, size.y + 1.5, 0), 44, Color("fff3d6"))
@@ -744,6 +755,9 @@ func _house(x: float, z: float, ang: float, tag := "", outside := false) -> void
 	var walls := [Color("e9dcc9"), Color("d8c3a5"), Color("c9d6df"), Color("e4cfb0"), Color("d6d0c4"), Color("f0e2d0"), Color("bfc9b5")]
 	var roofs := [Color("8b3a2b"), Color("6b4436"), Color("4f5b66"), Color("9a4b32")]
 	box(p, Vector3(8, 0.5, 7), mat(Color("8b8378")), Vector3(0, 0.25, 0))
+	if not outside:
+		walls.append([Vector2(x, z), ang, 4.0, 3.5])
+		house_doors.append(Vector2(x, z) + Vector2(-4.1 * sin(ang), -4.1 * cos(ang)))   # 60 cm devant la porte (façade en z local = -3.5)
 	var wm := mat(walls[rng.randi() % walls.size()])
 	if tag != "":                                 # maison d'un habitant : matériau propre, pour la teinter selon les dégâts
 		wm = wm.duplicate()
@@ -765,6 +779,61 @@ func _house(x: float, z: float, ang: float, tag := "", outside := false) -> void
 	if tag != "":
 		text3d(p, tag, Vector3(0, 7.2, 0), 26, Color(1, 1, 1, 0.55))
 
+## Le point p dans le repère d'un mur (centre, angle) : x le long de la façade, y en profondeur.
+func _local(p: Vector2, w: Array) -> Vector2:
+	var d: Vector2 = p - w[0]
+	var a: float = w[1]
+	return Vector2(d.x * cos(a) - d.y * sin(a), d.x * sin(a) + d.y * cos(a))
+
+## Indice du mur qui contient p (marge m en mètres), -1 si p est dehors.
+func inside_wall(p: Vector2, m := 0.3) -> int:
+	for i in walls.size():
+		var l := _local(p, walls[i])
+		if abs(l.x) < walls[i][2] + m and abs(l.y) < walls[i][3] + m:
+			return i
+	return -1
+
+## Ramène p juste devant le mur le plus proche s'il est dans un bâtiment : on n'affiche jamais quelqu'un dans un mur
+## (quelques domiciles du plan tombent dans l'école ou dans la maison d'un voisin).
+func push_out(p: Vector2) -> Vector2:
+	for _k in 3:
+		var i := inside_wall(p, 0.4)
+		if i < 0:
+			return p
+		var w: Array = walls[i]
+		var l := _local(p, w)
+		var ex: float = w[2] + 0.5 - abs(l.x)
+		var ez: float = w[3] + 0.5 - abs(l.y)
+		if ex < ez:
+			l.x = sign(l.x if l.x != 0.0 else 1.0) * (w[2] + 0.5)
+		else:
+			l.y = sign(l.y if l.y != 0.0 else -1.0) * (w[3] + 0.5)
+		var a: float = w[1]
+		p = w[0] + Vector2(l.x * cos(a) + l.y * sin(a), -l.x * sin(a) + l.y * cos(a))
+	return p
+
+## Vrai si l'on va de a à b en ligne droite sans traverser de mur.
+func path_free(a: Vector2, b: Vector2) -> bool:
+	var n := int(ceil(a.distance_to(b) / 0.4))
+	for k in range(1, n):
+		if inside_wall(a.lerp(b, float(k) / n), 0.1) >= 0:
+			return false
+	return true
+
+## Le devant de porte le plus proche de (x, z) qu'on atteint sans traverser de mur, à moins de max_d mètres ; null sinon.
+func nearest_door(x: float, z: float, max_d := 30.0):
+	var p := Vector2(x, z)
+	var c := []
+	for d in house_doors:
+		var dd: float = d.distance_to(p)
+		if dd < max_d:
+			c.append([dd, d])
+	c.sort_custom(func(u, v): return u[0] < v[0])
+	for e in c:
+		if path_free(p, e[1]):
+			return e[1]
+	return null
+
 ## Montre les dégâts d'une maison (inondée, sinistrée) pour tout le foyer.
 func set_damage(ids: Array, lvl: String) -> void:
 	for id in ids:                                 # tout le foyer : une seule maison est construite par foyer
@@ -774,6 +843,11 @@ func set_damage(ids: Array, lvl: String) -> void:
 
 ## La maison de chaque foyer, derrière sa porte et face à sa rue.
 func _houses(agents: Array) -> void:
+	doors.clear()
+	for a in agents:                               # l'allée de chaque habitant, de sa rue (E) à chez lui (H) : il y marche
+		var e0 = nodes.get("E_" + a["id"])
+		var p1 := Vector2(a["x"], a["z"])
+		doors.append([Vector2(e0[0], e0[1]) if e0 != null else p1, p1])
 	for a in agents:                               # la maison de chaque habitant, derrière sa porte, face à sa rue
 		var hx: float = a["x"]
 		var hz: float = a["z"]
@@ -786,7 +860,8 @@ func _houses(agents: Array) -> void:
 		var ang := atan2(-dir.x, -dir.y)
 		var ex: float = 4.0 if abs(dir.y) > 0.5 else 3.5
 		var ez: float = 3.5 if abs(dir.y) > 0.5 else 4.0
-		if free_spot(c.x - ex, c.y - ez, c.x + ex, c.y + ez, 0.0) and abs(c.x) < MX - 2 and abs(c.y) < MZ - 1:
+		if free_spot(c.x - ex, c.y - ez, c.x + ex, c.y + ez, 0.0) and abs(c.x) < MX - 2 and abs(c.y) < MZ - 1 \
+				and not _on_door(c.x - ex, c.y - ez, c.x + ex, c.y + ez, Vector2(hx, hz)):
 			_house(c.x, c.y, ang, a["id"])
 			block(c.x - ex, c.y - ez, c.x + ex, c.y + ez)
 	for e in edges:                                # le reste du quartier : des maisons alignées face aux rues
@@ -808,12 +883,28 @@ func _houses(agents: Array) -> void:
 				var ang := atan2(-face.x, -face.y)
 				var hx: float = 4.1 if abs(face.y) > 0.5 else 3.3
 				var hz: float = 3.3 if abs(face.y) > 0.5 else 4.1
-				if abs(c.x) < MX - 4 and abs(c.y) < MZ - 2 and free_spot(c.x - hx, c.y - hz, c.x + hx, c.y + hz, 0.3):
+				if abs(c.x) < MX - 4 and abs(c.y) < MZ - 2 and free_spot(c.x - hx, c.y - hz, c.x + hx, c.y + hz, 0.3) \
+						and not _on_door(c.x - hx, c.y - hz, c.x + hx, c.y + hz):
 					_house(c.x, c.y, ang)
 					block(c.x - hx, c.y - hz, c.x + hx, c.y + hz)
 					k += 9.0
 				else:
 					k += 1.0
+
+## Vrai si le rectangle couvre l'allée d'un habitant (de sa rue à sa porte) : sinon, on le verrait traverser un mur
+## pour rentrer chez lui. L'allée de sa propre maison (porte à moins de 1,5 m de own) ne compte pas.
+func _on_door(x0: float, z0: float, x1: float, z1: float, own := Vector2(INF, INF)) -> bool:
+	for d in doors:
+		var a: Vector2 = d[0]
+		var b: Vector2 = d[1]
+		if b.distance_to(own) < 1.5:
+			continue
+		var n := int(ceil(a.distance_to(b) / 0.5)) + 1
+		for i in n + 1:
+			var p := a.lerp(b, float(i) / n)
+			if p.x > x0 - 0.8 and p.x < x1 + 0.8 and p.y > z0 - 0.8 and p.y < z1 + 0.8:
+				return true
+	return false
 
 ## Matière des feuillages, avec le shader qui les fait bouger au vent.
 func _foliage_mat(c: Color) -> ShaderMaterial:

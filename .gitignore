@@ -46,3 +46,6 @@ data/runs/batch_*.json
 
 # réglages personnels de l'éditeur
 .vscode/
+
+# Pages de résultats des runs (bouton Résultats de Godot, tools/resultats.py) : régénérables
+data/resultats/

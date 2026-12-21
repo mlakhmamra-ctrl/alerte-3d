@@ -28,6 +28,7 @@ DATA = {                                         # champs obligatoires de data, 
 VOIX = {"narration": os.getenv("TTS_VOIX", "/app/voix/fr_FR-siwis-medium.onnx")}   # vide : pas de voix
 SORTIE = {"narration": "narration.audio"}
 clients, buf, prod, voix, taches = set(), [], None, {}, set()
+debut = [None]              # run.start du run en cours, envoyé en premier à tout client qui arrive en cours de run (liste des habitants, plan)
 ind = Indicators()
 last_tick = {}
 
@@ -77,8 +78,8 @@ async def consume():
             ev = json.loads(m.value); assert valid(ev)
         except Exception:
             await prod.send("alerte.dlq", m.value); continue
-        if ev["type"] == "run.start": buf.clear(); last_tick.clear()
-        if ev["type"] in ("world.tick", "flood.update", "metrics", "tick"): last_tick[ev["type"]] = ev   # un nouveau client n'a besoin que du dernier
+        if ev["type"] == "run.start": buf.clear(); last_tick.clear(); debut[0] = ev   # gardé à part : buf ne garde que les 4000 derniers événements
+        elif ev["type"] in ("world.tick", "flood.update", "metrics", "tick"): last_tick[ev["type"]] = ev   # un nouveau client n'a besoin que du dernier
         elif ev["type"] != "command.ack": buf.append(ev); del buf[:-4000]
         await broadcast(ev)
         if ev["type"] in voix:
@@ -94,7 +95,7 @@ async def handler(ws):
     """Un client Godot se connecte : il reçoit d'abord le run en cours (événements gardés et derniers états), puis chacune de ses commandes est transmise à la simulation sur alerte.commands."""
     clients.add(ws)
     try:
-        for ev in list(buf) + [v for k, v in last_tick.items() if k != "indicator"]: await ws.send(json.dumps(ev, ensure_ascii=False))
+        for ev in ([debut[0]] if debut[0] else []) + list(buf) + [v for k, v in last_tick.items() if k != "indicator"]: await ws.send(json.dumps(ev, ensure_ascii=False))
         async for msg in ws: await prod.send("alerte.commands", msg.encode() if isinstance(msg, str) else msg)
     except Exception: pass
     finally: clients.discard(ws)

@@ -29,7 +29,9 @@ services:
   ollama:
     image: ollama/ollama:latest
     volumes: [ "ollama:/root/.ollama" ]
-    environment: { OLLAMA_NUM_PARALLEL: "2", OLLAMA_MAX_LOADED_MODELS: "3", OLLAMA_KEEP_ALIVE: "30m" }
+    # LLAMA_ARG_CACHE_RAM : cache des prompts de chaque modèle chargé, en Mo de RAM (llama.cpp, par défaut 8 192 Mo PAR modèle) :
+    # sans limite, 3 modèles saturent les 16 Go d'un PC portable en un run de 50 habitants LLM (Docker Desktop tombe).
+    environment: { OLLAMA_NUM_PARALLEL: "2", OLLAMA_MAX_LOADED_MODELS: "3", OLLAMA_KEEP_ALIVE: "30m", LLAMA_ARG_CACHE_RAM: "512" }
     # pas de port publié sur le PC : la simulation parle à ollama:11434 à l'intérieur de Docker.
     # (évite le conflit avec une application Ollama déjà installée sur Windows, qui occupe déjà le port 11434)
     healthcheck:

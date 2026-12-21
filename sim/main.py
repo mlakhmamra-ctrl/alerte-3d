@@ -3,7 +3,7 @@ Simulation Python : monde (crue, rues, refuges) + N_AGENTS habitants (les 12 de 
 (topic alerte.events) et dans data/runs/<run_id>.jsonl. La passerelle (gateway/) les relaie à Godot.
 Modes : async (chacun à son rythme, latence réelle du LLM comprise) / sync (pas de 30 s simulées, on attend le plus lent)."""
 import asyncio, json, math, os, random, time, uuid
-from agents import Agent, SEV, who
+from agents import Agent, SEV, who, CORRECTION as LLM_CORRECTION
 from corpus import DOCS
 from indicators import Indicators
 from llm import LLM, Stats, backends_from_env
@@ -22,14 +22,18 @@ N = int(env("N_AGENTS", 12)); MODE = env("MODE", "async"); SCALE = float(env("TI
 LLM_IDS = [x.strip() for x in env("LLM_AGENTS", "A04,A05,A06,A11").split(",") if x.strip() and x.strip() != "none"]
 EXTRA_IDS, EXTRA_BIG = extra_llm_ids(N, int(env("LLM_EXTRA", 0)) if LLM_IDS else 0)   # LLM_EXTRA : habitants générés qui pensent aussi avec un LLM
 LLM_IDS += [x for x in EXTRA_IDS if x not in LLM_IDS]
+REPARTITION = [x.strip() for x in env("LLM_REPARTITION", "").split(",") if x.strip()]   # local,groq : habitants LLM répartis à tour de rôle (vide = toutes les API)
 SCENARIO = env("SCENARIO", "pont_ferme")                    # pont_ouvert : crue modérée, rumeur fausse ; pont_ferme : crue forte, pont fermé à 09:20
 UPDATE_AT = t_of(env("UPDATE_AT", "09:30"))                 # H1 : mise à jour de la mairie à 09:10 ou 09:30
 RUMOR_AT = env("RUMOR_AT", "09:20"); RUMOR_TO = [x.strip() for x in env("RUMOR_TO", "A06,A09").split(",") if x.strip()]
 SEED = int(env("SEED", 1)); BATCH = int(env("BATCH", 0)); REPLAY = env("REPLAY_FILE", ""); RUNS = env("RUNS_DIR", "/data/runs")
 TIMEOUT = float(env("LLM_TIMEOUT", 90)); TEMP = float(env("LLM_TEMPERATURE", .7))
+SUPERVISEUR = env("LLM_SUPERVISEUR", "")                        # API OpenJev de LLM_BACKENDS qui répond en premier à chaque décision LLM (vide : pas de supervision)
+SUP_SEUIL = float(env("LLM_SUPERVISION_SEUIL", .35)); SUP_DELAI = float(env("LLM_SUPERVISION_DELAI", 20))
 THINK_EVERY = float(env("THINK_EVERY", 4)); LLM_MIN_GAP = float(env("LLM_MIN_GAP", 1)); RAG_MODE = env("RAG_MODE", "hybrid"); EMBED_MODEL = env("EMBED_MODEL", "nomic-embed-text")
 T_START, T_END = t_of("09:00"), t_of(env("T_END", "10:00"))
 SCHEMA = "alerte.event/1"; TOPIC = "alerte.events"
+KAFKA_DELAI = float(env("KAFKA_DELAI", 5))                    # s : au-delà, un envoi vers Kafka est abandonné (la simulation ne se fige pas)
 MEMOIRE = env("MEMOIRE", "postgres")                         # postgres : mémoire et RAG dans PostgreSQL (repli en RAM si la base ne répond pas) ; ram : comme avant
 PG_DSN = env("PG_DSN", "postgresql://postgres:alerte@postgres:5432/alerte")
 DOC = {d["id"]: d for d in DOCS}
@@ -81,15 +85,22 @@ class Bus:
     """Envoi des événements vers Kafka (topic alerte.events). Sans Kafka (KAFKA vide, lots de runs, tests), les envois sont simplement ignorés."""
     def __init__(s):
         """Pas encore de producteur Kafka : il est créé par start()."""
-        s.p = None
+        s.p = None; s.pause_jusqua = 0.0; s.perdus = 0
     async def start(s):
         """Ouvre la connexion à Kafka si une adresse est configurée."""
         if KAFKA:
             from aiokafka import AIOKafkaProducer
             s.p = AIOKafkaProducer(bootstrap_servers=KAFKA, linger_ms=5); await s.p.start()
     async def send(s, ev):
-        """Publie un événement en JSON sur Kafka ; la clé est l'identifiant du run, pour garder l'ordre des événements d'un même run."""
-        if s.p: await s.p.send(TOPIC, json.dumps(ev, ensure_ascii=False).encode(), key=str(ev["run_id"]).encode())
+        """Publie un événement en JSON sur Kafka ; la clé est l'identifiant du run, pour garder l'ordre des événements d'un même run.
+        Kafka ne doit jamais figer la simulation (le fichier JSONL reste la référence) : un envoi qui attend plus de KAFKA_DELAI s
+        est abandonné, et Kafka est laissé de côté 30 s avant de réessayer ; les événements non envoyés sont comptés (perdus)."""
+        if not s.p: return
+        if time.monotonic() < s.pause_jusqua: s.perdus += 1; return
+        try: await asyncio.wait_for(s.p.send(TOPIC, json.dumps(ev, ensure_ascii=False).encode(), key=str(ev["run_id"]).encode()), KAFKA_DELAI)
+        except Exception as ex:
+            s.perdus += 1; s.pause_jusqua = time.monotonic() + 30
+            print(f"Kafka ne répond pas ({ex!r:.80}) : événements gardés dans le fichier JSONL, nouvel essai dans 30 s ({s.perdus} non envoyés)", flush=True)
 
 class Clock:
     """Horloge simulée (minutes depuis minuit). En mode sync elle n'avance que lorsque la simulation la fait avancer ; en mode async elle suit le temps réel multiplié par la vitesse, et sait se mettre en pause."""
@@ -123,7 +134,7 @@ class World:
         s.rng = random.Random(seed); s.seed = seed; s.run = uuid.uuid4().hex[:8]; s.seq = 0
         os.makedirs(RUNS, exist_ok=True); s.file = open(f"{RUNS}/{s.run}.jsonl", "w", encoding="utf-8")
         s.clock = Clock(mode, SCALE if SCALE > 0 else 60.0); s.stats = Stats(); s.ind = Indicators(); s.stop = asyncio.Event(); s.auto = False
-        s.llm = LLM(backends_from_env(env, OLLAMA), TIMEOUT, TEMP, s.stats, s.incident, float(env("LLM_COOLDOWN", 60))); s.think_every = THINK_EVERY
+        s.llm = LLM(backends_from_env(env, OLLAMA), TIMEOUT, TEMP, s.stats, s.incident, float(env("LLM_COOLDOWN", 60)), SUPERVISEUR, SUP_SEUIL, SUP_DELAI); s.think_every = THINK_EVERY
         s.streets = Streets(); s.flood = Flood(PEAK.get(scenario, .75), CRUE); s.network_up = True
         s.bridge_open = True; s.bridge_close_at = t_of("09:20") if scenario == "pont_ferme" else None
         cu = s.custom = custom(); s.profiles = population(N, set(LLM_IDS), s.rng, big_ids=("A04", "A05", *EXTRA_BIG))
@@ -135,8 +146,10 @@ class World:
         s.scene = set(ids) if SCENE == "all" else {x.strip() for x in SCENE.split(",") if x.strip() in ids}
         for p in s.profiles:
             home = s.streets.add_home(p["id"], *p["pos"])
-            a = Agent(p, home, random.Random(s.rng.random())); a.model = s.llm.model_of(a.kind); s.agents[a.id] = a
+            a = Agent(p, home, random.Random(s.rng.random())); s.agents[a.id] = a
             if a.kind != "rule": a.last_think = T_START - LLM_MIN_GAP + a.rng.uniform(0, LLM_MIN_GAP)   # premières réflexions LLM étalées, pas toutes à 09:00
+        s.llm.assign(s.agents.values(), REPARTITION)                    # API attitrée de chaque habitant LLM (local, groq… à tour de rôle)
+        for a in s.agents.values(): a.model = s.llm.model_of(a.kind, a.api)
         s.families = {}
         for a in s.agents.values(): s.families.setdefault(a.p["famille"], []).append(a.id)
         for a in s.agents.values(): a.family = set(s.families[a.p["famille"]]) - {a.id}
@@ -158,7 +171,8 @@ class World:
         if NARRATEUR and KAFKA and not BATCH:                            # en direct seulement : les runs de test et d'étude restent identiques
             s.narr = Narrateur(tous=NARRATEUR_TOUS, ecart=NARRATEUR_ECART, tier=env("NARRATEUR_MODELE", "big"))
             s.narr.indic = lambda: s.ind.snap({})                       # indicateurs d'émergence (sans avancer leur intégrale)
-            if LLM_IDS: s.narr.llm = LLM(backends_from_env(env, OLLAMA), float(env("NARRATEUR_TIMEOUT", 10)), .4, Stats(), s.narr._incident)
+            texte = [b for b in backends_from_env(env, OLLAMA) if b.provider != "openjev"]      # OpenJev ne rédige pas : le narrateur a besoin de texte
+            if LLM_IDS and texte: s.narr.llm = LLM(texte, float(env("NARRATEUR_TIMEOUT", 10)), .4, Stats(), s.narr._incident)
 
     # ---------- événements ----------
     async def emit(s, typ, agent=None, **data):
@@ -536,14 +550,14 @@ class World:
         await s.emit("run.start", None, n_agents=len(s.agents), max_agents=MAX_AGENTS, lots=(s.custom.get("settings") or {}).get("lots") or [], overrides=s.custom.get("profiles") or {}, mode=s.mode, scenario=s.scenario, seed=s.seed, time_scale=s.clock.scale, t_start=T_START, t_end=T_END,
                      update_at=UPDATE_AT, rumor_at=RUMOR_AT, bridge_close_at=s.bridge_close_at, models={"big": s.llm.model_of("big"), "small": s.llm.model_of("small")},
                      llm_agents=s.llm_ids, apis=[b.info() for b in s.llm.backends], crue=s.flood.info(), crues={k: v["nom"] for k, v in CRUES.items()},
-                     panne_reseau=PANNE_RESEAU, canaux=list(CANAUX), families=s.families, custom=bool(s.custom), **({"scene": sorted(s.scene)} if s.scene else {}),
+                     panne_reseau=PANNE_RESEAU, canaux=list(CANAUX), families=s.families, custom=bool(s.custom), **({"scene": sorted(s.scene)} if s.scene else {}), **({"llm_correction": True} if LLM_CORRECTION and s.llm_ids else {}), **({"supervision": s.llm.supervision_info()} if s.llm.sup and s.llm_ids else {}),
                      map={"x0": X0, "x1": X1, "z0": Z0, "z1": Z1, "cell": CELL, "nx": NX, "nz": NZ, "river_z": RIVER_Z, "river_w": RIVER_W, "bed_y": BED_Y, "world_scale": WORLD_SCALE, "pass_x": PASS_X},
                      heightmap=heightmap(), streets=s.streets.export(),
                      refuges=[{"id": r, "name": R["name"], "cap": R["cap"], "x": s.streets.nodes[R["node"]][0], "z": s.streets.nodes[R["node"]][1], "radius": REFUGE_R} for r, R in REFUGES.items()],
                      agents=[{"id": a.id, "name": a.name, "kind": a.kind, "model": a.model, "situation": a.p["situation"], "x": a.x, "z": a.z,
                               "trust_off": a.p["trust_off"], "trust_nb": a.p["trust_nb"], "mob": a.p["mob"], "contacts": a.p["contacts"],
                               "threshold": a.p["threshold"], "prep": a.p["prep"], "no_stairs": a.p["no_stairs"], "needs_conf": a.p["needs_conf"], "relay": a.p["relay"],
-                              "local_obs": a.p["local_obs"], "knows_detour": a.p["knows_detour"], "verifier": a.p["verifier"], "engine": a.kind,
+                              "local_obs": a.p["local_obs"], "knows_detour": a.p["knows_detour"], "verifier": a.p["verifier"], "engine": a.kind, **({"api": a.api} if a.api else {}),
                               "famille": a.p["famille"], "family": sorted(a.family), "dependants": a.p.get("dependants", []), "canaux": a.p.get("canaux", [])}
                              for a in s.agents.values()])
         await s.emit("world.truth", None, **tr)

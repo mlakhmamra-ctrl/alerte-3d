@@ -1,0 +1,264 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<title>ALERTE 3D : comparer les runs</title>
+<style>
+:root{--bg:#f4f6f9;--card:#fff;--ink:#1b2230;--mut:#5d6b7e;--line:#dde3ea;--acc:#0e5a4a;--barre:#257de0;
+--bon:#1b7f3b;--mauvais:#c0392b}
+*{box-sizing:border-box}
+body{margin:0;font-family:'Segoe UI',Arial,sans-serif;background:var(--bg);color:var(--ink);font-size:14px}
+header{background:linear-gradient(90deg,#0e5a4a,#16a085);color:#fff;padding:16px 24px}
+header h1{margin:0;font-size:22px}
+header .sub{opacity:.9;margin-top:4px;font-size:13px}
+main{padding:16px 24px;max-width:1700px;margin:auto}
+.panel{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:12px 14px;margin-bottom:12px}
+.panel h2{font-size:15px;margin:0 0 8px;color:var(--acc)}
+.filters{display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin-bottom:8px}
+input,select,button{border:1px solid var(--line);border-radius:6px;padding:5px 8px;font:inherit;background:#fff}
+button{cursor:pointer}
+button:hover{border-color:var(--acc)}
+.tablewrap{max-height:42vh;overflow:auto;border:1px solid var(--line);border-radius:8px}
+table{border-collapse:collapse;width:100%;font-size:13px}
+th{position:sticky;top:0;background:#eef3f1;text-align:left;padding:6px 8px;border-bottom:1px solid var(--line);white-space:nowrap;z-index:1}
+td{padding:5px 8px;border-bottom:1px solid #eef1f4;vertical-align:top}
+#liste tr{cursor:pointer}
+#liste tr:hover td{background:#f3f8f6}
+#liste tr.on td{background:#e1f2ec}
+.num{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+.muted{color:var(--mut)}
+.note{color:var(--mut);font-size:12px;font-style:italic}
+.tag{display:inline-block;border-radius:10px;padding:0 7px;font-size:11px;border:1px solid var(--line);color:var(--mut);white-space:nowrap}
+.tag.cours{border-color:#e0a100;color:#8a6400}
+.tag.ici{border-color:var(--acc);color:var(--acc)}
+/* tableau de comparaison */
+#cmp th.run{min-width:150px;vertical-align:top;white-space:normal}
+#cmp th.run input{width:100%;font-weight:600;margin-bottom:3px}
+#cmp td.sec{background:#f7f9fb;color:var(--acc);font-weight:700;padding-top:9px}
+#cmp td.lab{white-space:nowrap}
+#cmp tr.diff td.lab{font-weight:600}
+.delta{font-size:11px;margin-left:5px}
+.delta.bon{color:var(--bon)}.delta.mauvais{color:var(--mauvais)}
+.best{font-weight:700}
+.ref{font-size:11px;color:var(--mut);font-weight:400}
+.resume{background:#eafaf5;border:1px solid #a8dccb;border-radius:8px;padding:8px 12px;margin:0 0 10px;line-height:1.6}
+/* barres : une petite échelle par indicateur, jamais deux unités sur le même axe */
+.multi{display:grid;grid-template-columns:repeat(auto-fill,minmax(330px,1fr));gap:12px}
+.mini{border:1px solid var(--line);border-radius:8px;padding:8px 10px}
+.mini h3{font-size:13px;margin:0 0 6px}
+.mini h3 span{color:var(--mut);font-weight:400;font-size:12px}
+.lig{display:grid;grid-template-columns:120px 1fr 74px;align-items:center;gap:8px;padding:3px 0}
+.lig .nom{font-size:12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.lig .piste{height:14px;position:relative}
+.lig .b{position:absolute;left:0;top:0;bottom:0;background:var(--barre);border-radius:0 4px 4px 0;min-width:2px}
+.lig .v{font-size:12px;text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+.lig:hover .b{filter:brightness(.85)}
+.lig.vide .v{color:var(--mut)}
+</style>
+</head>
+<body>
+<header>
+  <h1>Comparer les runs</h1>
+  <div class="sub" id="soustitre"></div>
+</header>
+<main>
+  <div class="panel">
+    <h2>1. Choisir les runs à comparer (cliquer sur une ligne, 8 au plus)</h2>
+    <div class="filters">
+      <input id="q" placeholder="chercher : id, date, scénario, modèle, API…" size="34">
+      <select id="fscen"><option value="">tous les scénarios</option></select>
+      <label title="runs allés jusqu'à l'heure de fin (10:00), pas ceux relancés ou arrêtés en route"><input type="checkbox" id="ffini" checked> runs complets seulement</label>
+      <label><input type="checkbox" id="fllm"> avec des habitants LLM</label>
+      <span id="nchoix" class="muted"></span>
+      <button id="vider">Tout décocher</button>
+    </div>
+    <div class="tablewrap"><table id="liste"><thead></thead><tbody></tbody></table></div>
+  </div>
+
+  <div class="panel" id="pcmp">
+    <h2>2. Comparaison côte à côte</h2>
+    <div id="vide" class="muted">Coche au moins deux runs ci-dessus (par exemple celui d'hier, celui d'aujourd'hui et celui de demain).</div>
+    <div id="resume" class="resume" hidden></div>
+    <div class="tablewrap" style="max-height:none" id="cmpwrap" hidden><table id="cmp"></table></div>
+    <p class="note" id="lecture" hidden>Les runs sont rangés du plus ancien au plus récent. Chaque écart (▲ ▼) est calculé par rapport au run de référence, que l'on choisit en haut de sa colonne ;
+      il est en vert quand c'est mieux, en rouge quand c'est moins bien. ★ marque la meilleure valeur de la ligne. Les réglages qui diffèrent d'un run à l'autre sont en gras.
+      Le nom de chaque run se modifie en haut de sa colonne (par ex. « hier, 20 LLM ») et reste enregistré dans ce navigateur.</p>
+  </div>
+
+  <div class="panel" id="pbar" hidden>
+    <h2>3. En barres</h2>
+    <div class="multi" id="multi"></div>
+  </div>
+</main>
+<script>
+const D = /*DONNEES*/null;
+const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+const MAX = 8;
+const date = ms => { const d = new Date(ms); return d.toLocaleDateString("fr-FR", {day: "2-digit", month: "2-digit", year: "2-digit"}) + " " + d.toLocaleTimeString("fr-FR", {hour: "2-digit", minute: "2-digit"}); };
+const jour = ms => { const d = new Date(ms), a = new Date(); const j = Math.round((new Date(a.toDateString()) - new Date(d.toDateString())) / 864e5);
+  return j === 0 ? "aujourd'hui" : j === 1 ? "hier" : j === 2 ? "avant-hier" : null; };
+const R = Object.fromEntries(D.runs.map(r => [r.id, r]));
+
+// ---------- formats ----------
+const F = {
+  n: x => x == null ? "–" : Math.round(x).toLocaleString("fr-FR"),
+  pct: x => x == null ? "–" : Math.round(x * 100) + " %",
+  min: x => x == null ? "–" : (+x).toFixed(1).replace(".", ",") + " min",
+  s: x => x == null ? "–" : (x / 1000).toFixed(1).replace(".", ",") + " s",
+  k: x => x == null ? "–" : x >= 10000 ? Math.round(x / 1000).toLocaleString("fr-FR") + " k" : Math.round(x).toLocaleString("fr-FR"),
+  oui: x => x == null ? "–" : x ? "oui" : "non",
+};
+const DIFF = {pct: d => (d > 0 ? "+" : "") + Math.round(d * 100) + " pts", min: d => (d > 0 ? "+" : "") + d.toFixed(1).replace(".", ","),
+  s: d => (d > 0 ? "+" : "") + (d / 1000).toFixed(1).replace(".", ",") + " s", k: d => (d > 0 ? "+" : "−") + F.k(Math.abs(d)),
+  n: d => (d > 0 ? "+" : d < 0 ? "−" : "") + Math.abs(Math.round(d)).toLocaleString("fr-FR")};
+
+// [clé, libellé, format, sens : +1 = plus c'est haut mieux c'est, −1 = plus c'est bas mieux c'est, 0 = ni l'un ni l'autre]
+const SECTIONS = [
+  ["Le sort des habitants", [
+    ["refuge", "arrivés au refuge", "n", +1], ["abri", "à l'abri ailleurs (étage, chez soi…)", "n", 0], ["maison", "restés chez eux", "n", 0],
+    ["route", "encore en route à la fin", "n", -1], ["victimes", "victimes", "n", -1], ["exposes", "ont été en danger", "n", -1],
+    ["partis", "sont partis", "n", 0], ["delai", "délai moyen de départ", "min", -1], ["bloques", "bloqués", "n", -1], ["mouille", "temps moyen dans l'eau", "min", -1]]],
+  ["Les maisons", [["sinistrees", "maisons sinistrées", "n", -1], ["graves", "dégâts graves", "n", -1], ["legers", "dégâts légers", "n", -1]]],
+  ["L'information", [
+    ["contexte", "contexte commun moyen", "pct", +1], ["ex_pont", "juste sur l'état du pont", "pct", +1], ["ex_refuge", "juste sur le refuge", "pct", +1],
+    ["ex_danger", "ont compris le danger", "pct", +1], ["rumeur_relais", "relais de la rumeur avant correction", "n", -1], ["rumeur_corrigee", "rumeur corrigée", "oui", 0],
+    ["messages", "messages échangés", "n", 0], ["verifies", "informations vérifiées", "n", +1], ["perdus", "messages perdus (réseau)", "n", -1]]],
+  ["Le coût des LLM", [
+    ["appels", "appels LLM", "n", -1], ["tokens", "tokens au total", "k", -1], ["tokens_in", "tokens envoyés", "k", -1], ["tokens_out", "tokens reçus", "k", -1],
+    ["latence", "latence moyenne", "s", -1], ["p95", "latence p95 (95 % des appels en dessous)", "s", -1], ["incidents", "incidents LLM au total", "n", -1],
+    ["inc_unsupported_belief", "· croyance sans source (pont)", "n", -1], ["inc_danger_ignored", "· danger ignoré (voit l'eau)", "n", -1],
+    ["inc_invalid_output", "· réponse hors des choix permis", "n", -1], ["inc_unparsable", "· réponse illisible", "n", -1],
+    ["inc_timeout", "· pas de réponse à temps", "n", -1], ["inc_autres", "· autres", "n", -1],
+    ["relances", "relances de correction", "n", 0], ["relances_ok", "relances qui ont corrigé la réponse", "n", +1],
+    ["bascules", "bascules d'une API à l'autre", "n", -1], ["par_api", "appels par API", "api", 0]]],
+];
+const REGLAGES = [
+  ["date", "date du run", r => date(r.date)], ["scenario", "scénario", r => r.scenario], ["mode", "mode", r => r.mode], ["crue", "crue", r => r.crue],
+  ["duree", "durée simulée", r => r.en_cours ? "en cours" : r.duree == null ? "–" : Math.round(r.duree) + " min" + (r.complet ? "" : " (arrêté avant la fin)")], ["seed", "graine", r => r.seed], ["n", "habitants", r => r.n], ["n_llm", "habitants LLM", r => `${r.n_llm} (${r.n_big} grand, ${r.n_small} petit)`],
+  ["models", "modèles", r => r.n_llm ? `${r.models.big || "–"} / ${r.models.small || "–"}` : "–"], ["apis", "API", r => r.n_llm ? (r.apis || []).join(", ") : "–"], ["correction", "correction des réponses LLM", r => r.n_llm ? (r.correction ? "oui" : "non") : "–"],
+  ["rumeur", "rumeur à", r => r.rumeur || "–"], ["evacuation", "ordre d'évacuation à", r => r.evacuation || "–"], ["pont_ferme", "pont fermé à", r => r.pont_ferme || "jamais"],
+  ["panne", "panne du réseau", r => r.panne === "none" || !r.panne ? "non" : r.panne], ["time_scale", "vitesse", r => "×" + r.time_scale],
+  ["perso", "réglages de l'interface Villageois", r => (r.lots ? r.lots + " lot(s) ajouté(s)" : "") + (r.perso ? (r.lots ? ", " : "") + "profils modifiés" : "") || "non"],
+];
+const BARRES = [["refuge", "Arrivés au refuge"], ["victimes", "Victimes"], ["sinistrees", "Maisons sinistrées"], ["delai", "Délai moyen de départ"],
+  ["contexte", "Contexte commun moyen"], ["ex_danger", "Ont compris le danger"], ["tokens", "Tokens au total"], ["latence", "Latence LLM moyenne"], ["appels", "Appels LLM"], ["incidents", "Incidents LLM"]];
+const M = {}; SECTIONS.forEach(([, l]) => l.forEach(m => M[m[0]] = m));
+
+// ---------- état : runs choisis, référence, noms (gardés dans ce navigateur) ----------
+const mem = (k, d) => { try { return JSON.parse(localStorage.getItem("alerte3d." + k)) ?? d; } catch (e) { return d; } };
+const garder = (k, v) => { try { localStorage.setItem("alerte3d." + k, JSON.stringify(v)); } catch (e) {} };
+const lien = decodeURIComponent(location.hash.slice(1)).split(",").filter(id => R[id]);   // comparaison.html#id1,id2,id3 : ces runs-là
+let choix = (lien.length ? lien : mem("comparer.choix", [])).filter(id => R[id]).slice(0, MAX);
+if (D.courant && R[D.courant] && !choix.includes(D.courant)) choix = [...choix, D.courant].slice(-MAX);   // ouvert depuis Godot : le run affiché est coché
+let ref = mem("comparer.ref", null);
+const noms = mem("comparer.noms", {});
+const nom = r => noms[r.id] || (jour(r.date) ? `${jour(r.date)} ${date(r.date).slice(-5)}` : date(r.date));
+
+document.getElementById("soustitre").textContent = `${D.runs.length} runs enregistrés dans data/runs · page faite le ${D.genere}` +
+  (D.courant ? ` · run affiché dans Godot : ${D.courant}` : "");
+
+// ---------- 1. liste des runs ----------
+const fscen = document.getElementById("fscen");
+[...new Set(D.runs.map(r => r.scenario).filter(Boolean))].sort().forEach(s => fscen.insertAdjacentHTML("beforeend", `<option>${esc(s)}</option>`));
+const COLS = ["", "date", "run", "scénario", "mode", "crue", "habitants", "LLM", "API", "au refuge", "victimes", "sinistrées", "tokens", ""];
+document.querySelector("#liste thead").innerHTML = "<tr>" + COLS.map((c, i) => `<th class="${i >= 9 && i <= 12 ? "num" : ""}">${c}</th>`).join("") + "</tr>";
+function liste() {
+  const q = document.getElementById("q").value.toLowerCase(), sc = fscen.value, fini = document.getElementById("ffini").checked, llm = document.getElementById("fllm").checked;
+  const rows = D.runs.filter(r => (choix.includes(r.id)) || ((!fini || r.complet || r.id === D.courant) && (!llm || r.n_llm) && (!sc || r.scenario === sc) &&
+    (!q || [r.id, date(r.date), nom(r), r.scenario, r.mode, r.crue, r.models.big, r.models.small, ...(r.apis || [])].join(" ").toLowerCase().includes(q))));
+  document.querySelector("#liste tbody").innerHTML = rows.map(r => `<tr data-id="${r.id}" class="${choix.includes(r.id) ? "on" : ""}">` +
+    `<td><input type="checkbox" ${choix.includes(r.id) ? "checked" : ""} tabindex="-1"></td><td>${date(r.date)}</td><td>${esc(r.id)}${noms[r.id] ? ` <span class="muted">« ${esc(noms[r.id])} »</span>` : ""}</td>` +
+    `<td>${esc(r.scenario)}</td><td>${esc(r.mode)}</td><td>${esc(r.crue)}</td><td class="num">${F.n(r.n)}</td><td class="num">${r.n_llm}</td><td>${esc(r.n_llm ? (r.apis || []).join(", ") : "–")}</td>` +
+    `<td class="num">${F.n(r.refuge)}</td><td class="num">${F.n(r.victimes)}</td><td class="num">${F.n(r.sinistrees)}</td><td class="num">${F.k(r.tokens)}</td>` +
+    `<td>${r.id === D.courant ? `<span class="tag ici">affiché dans Godot</span> ` : ""}${r.en_cours ? `<span class="tag cours">en cours</span>` : !r.a_resultats ? `<span class="tag">non terminé</span>` : !r.complet ? `<span class="tag">arrêté après ${Math.round(r.duree)} min</span>` : ""}</td></tr>`).join("") ||
+    `<tr><td colspan="${COLS.length}" class="muted">aucun run ne correspond</td></tr>`;
+  document.getElementById("nchoix").textContent = `${choix.length} run(s) choisi(s)`;
+}
+document.querySelector("#liste tbody").onclick = e => {
+  const tr = e.target.closest("tr[data-id]"); if (!tr) return;
+  const id = tr.dataset.id;
+  if (choix.includes(id)) choix = choix.filter(x => x !== id);
+  else if (choix.length >= MAX) { alert(`${MAX} runs au plus : décoche-en un d'abord.`); return; }
+  else choix = [...choix, id];
+  garder("comparer.choix", choix); tout();
+};
+["q", "fscen", "ffini", "fllm"].forEach(id => document.getElementById(id).addEventListener(id === "q" ? "input" : "change", liste));
+document.getElementById("vider").onclick = () => { choix = []; garder("comparer.choix", choix); tout(); };
+
+// ---------- 2. tableau côte à côte ----------
+const valeur = (r, k) => { const v = r[k]; return typeof v === "boolean" ? v : v == null ? null : v; };
+function meilleur(runs, k, sens) {
+  if (!sens) return null;
+  const v = runs.map(r => valeur(r, k)).filter(x => typeof x === "number");
+  if (v.length < 2 || Math.min(...v) === Math.max(...v)) return null;
+  return sens > 0 ? Math.max(...v) : Math.min(...v);
+}
+function cellule(r, m, R0, best) {
+  const [k, , f, sens] = m, v = valeur(r, k);
+  if (f === "api") return Object.entries(v || {}).map(([a, n]) => `${esc(a)} ${F.n(n)}`).join("<br>") || "–";
+  let h = F[f](v);
+  if (typeof v === "number" && v === best) h = `<span class="best" title="meilleure valeur de la ligne">★ ${h}</span>`;
+  const v0 = R0 && R0 !== r ? valeur(R0, k) : null;
+  if (typeof v === "number" && typeof v0 === "number" && v !== v0) {
+    const d = v - v0, cl = sens ? (d * sens > 0 ? "bon" : "mauvais") : "";
+    h += `<span class="delta ${cl}" title="écart avec le run de référence">${d > 0 ? "▲" : "▼"} ${(DIFF[f] || DIFF.n)(d)}</span>`;
+  }
+  return h;
+}
+function comparaison(runs) {
+  const R0 = runs.find(r => r.id === ref) || runs[0];
+  const t = document.getElementById("cmp");
+  let h = `<thead><tr><th>indicateur</th>` + runs.map(r => `<th class="run"><input data-nom="${r.id}" value="${esc(nom(r))}" title="nom du run (modifiable)">` +
+    `<div class="ref">${esc(r.id)} · ${date(r.date)}</div><label class="ref"><input type="radio" name="ref" data-ref="${r.id}" ${r === R0 ? "checked" : ""}> référence</label>` +
+    (r.en_cours ? ` <span class="tag cours">en cours</span>` : "") + `</th>`).join("") + `</tr></thead><tbody>`;
+  h += `<tr><td class="sec" colspan="${runs.length + 1}">Les réglages</td></tr>`;
+  REGLAGES.forEach(([k, l, f]) => {
+    const vals = runs.map(f), diff = k !== "date" && new Set(vals.map(String)).size > 1;
+    h += `<tr class="${diff ? "diff" : ""}"><td class="lab">${l}</td>` + vals.map(v => `<td>${esc(v)}</td>`).join("") + `</tr>`;
+  });
+  SECTIONS.forEach(([titre, ms]) => {
+    h += `<tr><td class="sec" colspan="${runs.length + 1}">${titre}</td></tr>`;
+    ms.forEach(m => { const best = meilleur(runs, m[0], m[3]);
+      h += `<tr><td class="lab">${m[1]}</td>` + runs.map(r => `<td class="${m[2] === "api" ? "" : "num"}">${cellule(r, m, R0, best)}</td>`).join("") + `</tr>`; });
+  });
+  t.innerHTML = h + `</tbody>`;
+  t.querySelectorAll("input[data-nom]").forEach(i => i.onchange = () => { const v = i.value.trim(); if (v) noms[i.dataset.nom] = v; else delete noms[i.dataset.nom]; garder("comparer.noms", noms); tout(); });
+  t.querySelectorAll("input[data-ref]").forEach(i => i.onchange = () => { ref = i.dataset.ref; garder("comparer.ref", ref); tout(); });
+  // résumé en une phrase par indicateur clé
+  const phr = [["victimes", "le moins de victimes"], ["refuge", "le plus d'habitants au refuge"], ["sinistrees", "le moins de maisons sinistrées"],
+    ["contexte", "le meilleur contexte commun"], ["delai", "les départs les plus rapides"], ["tokens", "le moins de tokens"], ["latence", "la latence LLM la plus basse"]]
+    .map(([k, txt]) => { const m = M[k], b = meilleur(runs, k, m[3]); if (b == null) return null;
+      const qui = runs.filter(r => r[k] === b).map(r => `<b>${esc(nom(r))}</b>`).join(", ");
+      return `${txt} : ${qui} (${F[m[2]](b)})`; }).filter(Boolean);
+  const res = document.getElementById("resume");
+  res.hidden = !phr.length; res.innerHTML = phr.length ? "En bref, " + phr.join(" · ") + "." : "";
+}
+
+// ---------- 3. barres : une échelle par indicateur, chaque barre nommée par son run ----------
+function barres(runs) {
+  document.getElementById("multi").innerHTML = BARRES.map(([k, titre]) => {
+    const m = M[k], vals = runs.map(r => valeur(r, k)), max = Math.max(0, ...vals.filter(v => typeof v === "number"));
+    if (!vals.some(v => typeof v === "number")) return "";
+    const best = meilleur(runs, k, m[3]);
+    return `<div class="mini"><h3>${titre} <span>${m[3] > 0 ? "plus haut = mieux" : m[3] < 0 ? "plus bas = mieux" : ""}</span></h3>` +
+      runs.map((r, i) => { const v = vals[i], txt = F[m[2]](v);
+        return `<div class="lig${v == null ? " vide" : ""}" title="${esc(nom(r))} (${esc(r.id)}) : ${esc(titre.toLowerCase())} ${esc(txt)}">` +
+          `<span class="nom">${esc(nom(r))}</span><span class="piste">${v != null ? `<span class="b" style="width:${max ? 100 * v / max : 0}%"></span>` : ""}</span>` +
+          `<span class="v">${v === best ? "★ " : ""}${txt}</span></div>`; }).join("") + `</div>`;
+  }).join("");
+}
+
+function tout() {
+  liste();
+  const runs = choix.map(id => R[id]).filter(Boolean).sort((a, b) => a.date - b.date);   // du plus ancien au plus récent
+  const ok = runs.length >= 1;
+  document.getElementById("vide").hidden = runs.length >= 2;
+  ["cmpwrap", "lecture"].forEach(id => document.getElementById(id).hidden = !ok);
+  document.getElementById("pbar").hidden = !ok;
+  if (!ok) { document.getElementById("resume").hidden = true; return; }
+  comparaison(runs); barres(runs);
+}
+tout();
+</script>
+</body>
+</html>

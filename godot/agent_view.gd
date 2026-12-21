@@ -10,6 +10,7 @@ var aid := ""
 var info := {}
 var target := Vector3.ZERO
 var vel := Vector3.ZERO
+var abri = null             # à l'abri hors de chez soi : la porte vers laquelle il marche avant de disparaître (Vector3), sinon null
 var state := "home"
 var thinking := false
 var distress := false      # en danger (dehors dans l'eau, ou bloqué au rez-de-chaussée inondé)
@@ -196,7 +197,8 @@ func tick(delta: float, ground_y: float, sel: bool) -> void:
 		orb.scale = Vector3.ONE * ((1.0 + 0.35 * p) if thinking else 0.8)
 		orb.position.y = 2.15 + (0.06 * sin(Time.get_ticks_msec() * 0.004))
 		orb.rotation.y += 0.02
-	visible = state != "sheltered" or distress        # monté à l'étage : plus dans la rue, sauf s'il est en danger
+	# monté à l'étage : plus dans la rue, sauf s'il est en danger ; avant, on le voit marcher jusqu'à la porte et entrer
+	visible = state != "sheltered" or distress or (abri != null and Vector2(position.x - target.x, position.z - target.z).length() > 0.3)
 	if state == "blocked" or distress:
 		flash += delta * 6.0
 		vest_mat.emission_energy_multiplier = 0.5 + 1.5 * abs(sin(flash))

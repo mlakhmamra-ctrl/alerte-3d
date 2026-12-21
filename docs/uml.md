@@ -12,7 +12,7 @@ directement, et l'extension Mermaid de VS Code aussi.
 | 3 | Passerelle Python (websockets, aiokafka) | Relie Kafka et Godot, valide le contrat, calcule les indicateurs | séquence, activité |
 | 4 | Simulation Python (asyncio) | Fait vivre le quartier et les 100 habitants | classes, états, activité |
 | 5 | LangGraph | Ordonne le cycle de décision d'un habitant | états |
-| 6 | Ollama et Groq (LLM) | Font raisonner 20 habitants | séquence |
+| 6 | Ollama, Groq (LLM) et OpenJev (superviseur) | Font raisonner 20 habitants (56 sur les runs des vidéos) ; OpenJev répond d'abord | séquence |
 | 7 | RAG (recherche hybride, embeddings nomic-embed-text) | Rappelle documents et souvenirs avant une décision | activité |
 | 8 | PostgreSQL et pgvector | Mémoire des habitants, messages, documents du RAG | classes (modèle de données), séquence |
 | 9 | Godot 4 | Visualisation 3D et commandes de l'observateur | classes, séquence |
@@ -66,7 +66,10 @@ flowchart TB
         vol[("«volume» ./data<br/>runs JSONL, data/spark")]
         vols[("«volumes» ollama, pgdata, ivy")]
     end
-    groq["«nœud externe» API Groq<br/>(secours, si LLM_BACKENDS contient groq)"]
+    groq["«nœud externe» API Groq<br/>(LLM_BACKENDS, LLM_REPARTITION=local,groq)"]
+    subgraph oj["«environnement d'exécution» Docker Compose d'OpenJev (autre dossier, option)"]
+        openjev["«conteneur» OpenJev<br/>modèle Laya 1.0, sur le GPU, port 8080"]
+    end
 
     godot -- "WebSocket :8765" --> gw
     admin -- "WebSocket :8765" --> gw
@@ -76,6 +79,7 @@ flowchart TB
     replay -- "Kafka :9092" --> kafka
     sim -- "HTTP :11434" --> ollama
     sim -- "HTTPS" --> groq
+    sim -- "HTTP :8080 /v1/systemone<br/>(host.docker.internal)" --> openjev
     sim -- "SQL :5432" --> pg
     init -. "dépend de" .-> kafka
     pull -. "dépend de" .-> ollama
@@ -398,7 +402,33 @@ stateDiagram-v2
 
 ---
 
-## 6. Ollama et Groq : diagramme de séquence d'une décision LLM
+## 6. Ollama, Groq et OpenJev : diagramme de séquence d'une décision LLM
+
+### 6.1 Supervision par OpenJev (`LLM_SUPERVISEUR=openjev`)
+
+```mermaid
+sequenceDiagram
+    autonumber
+    participant Ag as Agent.decider_llm
+    participant J as OpenJev (Laya 1.0, GPU)
+    participant L as LLM.ask (Ollama ou Groq)
+    participant W as World.incident
+    Ag->>J: superviser() : POST /v1/systemone (situation courte, schéma)
+    J-->>Ag: une probabilité par action (~0,5 s)
+    alt action valide et probabilité ≥ seuil (0,35)
+        Ag->>Ag: décision appliquée (supervision = openjev_seul)
+    else OpenJev doute
+        Ag->>L: ask() (voir 6.2), attente au plus LLM_SUPERVISION_DELAI (20 s)
+        alt réponse valide à temps
+            L-->>Ag: décision du LLM (supervision = escalade)
+        else retard, réponse invalide ou appel précédent encore en cours
+            Ag->>W: incident llm_retard
+            Ag->>Ag: décision d'OpenJev appliquée (supervision = secours_openjev)
+        end
+    end
+```
+
+### 6.2 Appel au LLM
 
 ```mermaid
 sequenceDiagram
@@ -451,7 +481,7 @@ flowchart TD
     ram --> out
 ```
 
-Le corpus du quartier (28 documents, fictifs) est décrit dans [corpus.md](corpus.md).
+Le corpus du quartier (29 documents, fictifs) est décrit dans [corpus.md](corpus.md).
 
 ---
 

@@ -21,7 +21,7 @@ def unit(v):
     return [x / n for x in v]
 
 class RAG:
-    """Recherche dans les 28 documents du quartier quand PostgreSQL n'est pas utilisé : TF-IDF (mots), embeddings Ollama (sens), et fusion des deux classements (mode hybride). Retrouve aussi les souvenirs vécus."""
+    """Recherche dans les 29 documents du quartier quand PostgreSQL n'est pas utilisé : TF-IDF (mots), embeddings Ollama (sens), et fusion des deux classements (mode hybride). Retrouve aussi les souvenirs vécus."""
     def __init__(s, docs, mode="hybrid", ollama="", model="", http=None, rrf_k=60):
         """Indexe les documents : mots de chaque texte, poids IDF des mots rares, vecteurs TF-IDF. Les métadonnées (fiabilité, sujet) ne servent jamais à la recherche."""
         s.docs, s.mode, s.ollama, s.model, s.http, s.rrf_k = docs, mode, ollama, model, http, rrf_k

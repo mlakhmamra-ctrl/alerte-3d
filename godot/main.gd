@@ -70,6 +70,9 @@ var pluie_son := AudioStreamPlayer.new()   # fond sonore de la crue : pluie et e
 var crue_rate := 0.0
 var network_up := true
 var cine := false
+var cine_v := 0.08                   # vitesse de rotation de la vue Ciné (radians par seconde)
+var dist_v := 0.0                    # film : rapprochement (< 0) ou recul (> 0) continu de la caméra, en unités par seconde
+var plan := []                       # film : plan de caméra (--plan=fichier.json), appliqué selon l'heure du film
 var show_cells := true
 var t_sim := 540.0
 var t_end := 600.0
@@ -86,6 +89,8 @@ var pulses := []
 var waves := []
 var bulletin_t := 0.0
 var replay := false
+var run_id := ""                                    # identifiant du run affiché (enveloppe de run.start) : bouton Résultats
+var resultats_pid := {}                             # run_id -> processus tools/resultats.py --suivre déjà lancé
 var paused := false
 var tick_dt := 1.0
 var last_tick_ms := 0
@@ -157,6 +162,11 @@ func _ready() -> void:
 		var kv := arg.trim_prefix("--").split("=")
 		if kv.size() == 2:
 			shot[kv[0]] = kv[1]
+	if shot.has("plan"):                             # film : [{"t": s, "focus": [x, z], "dist", "yaw", "pitch", "cine", "rot", "dist_v", "select", "follow", "follow_dist", "fpv", "texte"}]
+		var lu = JSON.parse_string(FileAccess.get_file_as_string(shot["plan"]))
+		if lu is Array:
+			plan = lu
+			plan.sort_custom(func(a, b): return float(a["t"]) < float(b["t"]))
 	if shot.has("suivre"):
 		suivi = shot["suivre"]
 		show_cells = false                           # la grille de l'eau est une information de l'observateur
@@ -343,7 +353,7 @@ func _ui() -> void:
 	for b in [["alert", "Alerte officielle (A)", "4da3ff"], ["rumor", "Rumeur (U)", "ff4d5e"], ["bridge", "Fermer le pont (B)", "ff9f1c"], ["pause", "Pause (Espace)", "f4f1e8"],
 			["mode", "Sync/Async (M)", "b48cff"], ["scen", "Scénario (N)", "53d6ff"], ["restart", "Relancer (R)", "3ddc84"], ["cells", "Cellules (G)", "ffd23f"],
 			["cine", "Ciné (C)", "f4f1e8"], ["follow", "Suivre (F)", "f4f1e8"], ["fpv", "1re personne (V)", "ff9ecb"], ["network", "Couper le réseau (K)", "ff9f1c"],
-			["admin", "Villageois (H)", "3ddc84"], ["faster", "Accélérer (+)", "53d6ff"], ["slower", "Ralentir (−)", "53d6ff"]]:
+			["admin", "Villageois (H)", "3ddc84"], ["faster", "Accélérer (+)", "53d6ff"], ["slower", "Ralentir (−)", "53d6ff"], ["resultats", "Résultats (L)", "ffd23f"], ["comparer", "Comparer les runs (Y)", "ffd23f"]]:
 		var bt := Button.new()
 		bt.text = "●  " + b[1]
 		bt.alignment = HORIZONTAL_ALIGNMENT_LEFT
@@ -367,7 +377,7 @@ func _ui() -> void:
 	help_lbl.modulate = Color(1, 1, 1, 0.5)
 	help_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	help_lbl.custom_minimum_size = Vector2(316, 0)
-	help_lbl.text = "Clic sur un habitant ou sa fiche : sa mémoire · clic droit + glisser : tourner · molette : zoom · ZQSD/WASD : déplacer · T : vue du dessus · Tab : habitant suivant · V : voir par ses yeux · + / − : accélérer, ralentir · H : gérer les villageois · P : flou miniature · I : masquer les panneaux · O : voix du narrateur · J : sous-titre du narrateur"
+	help_lbl.text = "Clic sur un habitant ou sa fiche : sa mémoire · clic droit + glisser : tourner · molette : zoom · ZQSD/WASD : déplacer · T : vue du dessus · Tab : habitant suivant · V : voir par ses yeux · + / − : accélérer, ralentir · H : gérer les villageois · L : résultats du run · P : flou miniature · I : masquer les panneaux · O : voix du narrateur · J : sous-titre du narrateur"
 	rv.add_child(help_lbl)
 	haut_droit = [ind_lbl, chart, leg]
 	if "--film=1" in OS.get_cmdline_user_args():
@@ -451,6 +461,62 @@ func _card(info: Dictionary, col: Color) -> void:
 	cards_box.add_child(bt)
 	cards[info["id"]] = [bt, r, sb]
 
+## Bouton Résultats (L) : fabrique la page des résultats DU RUN AFFICHÉ (tools/resultats.py, en arrière-plan) et l'ouvre dans le navigateur.
+## Tant que le run tourne, le script refait la page toutes les 10 s et la page se recharge toute seule ; il s'arrête à la fin du run.
+func _ouvrir_resultats() -> void:
+	if run_id == "":
+		_banner("Résultats : aucun run reçu pour l'instant")
+		return
+	var racine := ProjectSettings.globalize_path("res://..").simplify_path()
+	var page := racine + "/data/resultats/" + run_id + ".html"
+	var id := run_id
+	var t0 := int(Time.get_unix_time_from_system())
+	if not (resultats_pid.has(id) and OS.is_process_running(resultats_pid[id])):
+		var args := PackedStringArray([racine + "/tools/resultats.py", id, "--suivre"])
+		var pid := OS.create_process("python", args)
+		if pid <= 0:
+			pid = OS.create_process("py", args)            # lanceur Python de Windows, si « python » n'est pas dans le PATH
+		if pid <= 0:
+			_banner("[color=#ff4d5e]Résultats : Python introuvable[/color] (lancer à la main : python tools/resultats.py %s)" % id)
+			return
+		resultats_pid[id] = pid
+	_banner("Résultats du run %s : la page s'ouvre dans le navigateur…" % id)
+	for _i in 40:                                      # attend que la page soit (re)faite, sans bloquer l'affichage (20 s au plus)
+		if FileAccess.file_exists(page) and FileAccess.get_modified_time(page) >= t0 - 1:
+			break
+		if FileAccess.file_exists(page) and resultats_pid.has(id) and not OS.is_process_running(resultats_pid[id]):
+			break                                          # run fini déjà traité : la page existante est à jour
+		await get_tree().create_timer(0.5).timeout
+	if FileAccess.file_exists(page):
+		OS.shell_open(page)
+	else:
+		_banner("[color=#ff4d5e]Résultats : la page n'a pas pu être faite[/color] (python tools/resultats.py %s)" % id)
+
+## Bouton Comparer les runs (Y) : refait la page de comparaison de tous les runs enregistrés (tools/comparer.py), avec le run affiché
+## coché d'office, et l'ouvre dans le navigateur. On y coche les autres runs (hier, aujourd'hui…) pour les voir côte à côte.
+func _ouvrir_comparaison() -> void:
+	var racine := ProjectSettings.globalize_path("res://..").simplify_path()
+	var page := racine + "/data/resultats/comparaison.html"
+	var t0 := int(Time.get_unix_time_from_system())
+	var args := PackedStringArray([racine + "/tools/comparer.py"] + (["--courant", run_id] if run_id != "" else []))
+	var pid := OS.create_process("python", args)
+	if pid <= 0:
+		pid = OS.create_process("py", args)                # lanceur Python de Windows, si « python » n'est pas dans le PATH
+	if pid <= 0:
+		_banner("[color=#ff4d5e]Comparaison : Python introuvable[/color] (lancer à la main : python tools/comparer.py)")
+		return
+	_banner("Comparaison des runs : la page s'ouvre dans le navigateur…")
+	for _i in 60:                                      # attend que la page soit refaite, sans bloquer l'affichage (30 s au plus)
+		if FileAccess.file_exists(page) and FileAccess.get_modified_time(page) >= t0 - 1:
+			break
+		if not OS.is_process_running(pid):
+			break
+		await get_tree().create_timer(0.5).timeout
+	if FileAccess.file_exists(page):
+		OS.shell_open(page)
+	else:
+		_banner("[color=#ff4d5e]Comparaison : la page n'a pas pu être faite[/color] (python tools/comparer.py)")
+
 ## Action d'un bouton ou d'une touche : envoie la commande à la simulation (alerte, rumeur, pont, réseau, pause, vitesse, relance…) ou ouvre la page des villageois.
 func _on_button(id: String) -> void:
 	match id:
@@ -484,6 +550,8 @@ func _on_button(id: String) -> void:
 			i = clamp(i + (1 if id == "faster" else -1), 0, SPEEDS.size() - 1)
 			_send({"type": "set_speed", "scale": SPEEDS[i]})
 		"admin": OS.shell_open(ProjectSettings.globalize_path(ADMIN_PAGE).simplify_path())
+		"resultats": _ouvrir_resultats()
+		"comparer": _ouvrir_comparaison()
 		"text":
 			show_text = not show_text
 			txt.visible = show_text
@@ -528,6 +596,7 @@ func _process(delta: float) -> void:
 		if shot.has("film"):                         # film (tools/rejouer_3d.py --film) : chaque image fait avancer le rejeu
 			film_ms += delta * 1000.0
 			ws.send_text('{"type":"image"}')
+			_appliquer_plan()
 		var n := 0
 		while ws.get_available_packet_count() > 0 and n < 400:
 			_handle(ws.get_packet().get_string_from_utf8())
@@ -593,7 +662,9 @@ func _handle(txt: String) -> void:
 		t_sim = max(t_sim, ev["t_sim"])
 	replay = ev.get("replay", replay)
 	match ty:
-		"run.start": _start(d)
+		"run.start":
+			run_id = str(ev.get("run_id", ""))
+			_start(d)
 		"world.tick":
 			var now := int(film_ms) if shot.has("film") else Time.get_ticks_msec()
 			if last_tick_ms > 0:
@@ -605,10 +676,20 @@ func _handle(txt: String) -> void:
 				var v = agents.get(p["id"])
 				if v == null:
 					continue
-				var tgt := Vector3(p["x"], 0, p["z"])
+				var po: Vector2 = world.push_out(Vector2(p["x"], p["z"]))   # jamais affiché dans un mur
+				var tgt := Vector3(po.x, 0, po.y)
 				var old: Vector3 = v.target
-				v.target = tgt
-				v.vel = (tgt - old) / tick_dt
+				if p["state"] == "sheltered" and not p.get("distress", false):   # à l'abri : il entre dans la maison la plus proche, pas d'un coup dans la rue
+					if v.abri == null:
+						var dr = world.nearest_door(v.position.x, v.position.z)
+						v.abri = Vector3(dr.x, 0, dr.y) if dr != null else tgt
+						var dv: Vector3 = v.abri - v.position
+						v.vel = dv.normalized() * max(v.vel.length(), 1.4) if dv.length() > 0.05 else Vector3.ZERO
+					v.target = v.abri
+				else:
+					v.abri = null
+					v.target = tgt
+					v.vel = (tgt - old) / tick_dt
 				v.depth = p.get("depth", 0.0)
 				v.thinking = p.get("thinking", false)
 				v.distress = p.get("distress", false)
@@ -832,7 +913,8 @@ func _start(d: Dictionary) -> void:
 		v.setup(info, skins[rng.randi() % skins.size()], hairs[rng.randi() % hairs.size()], cloth[rng.randi() % cloth.size()])
 		v.set_id_color(Color.from_hsv(float(order.find(info["id"])) / max(1, order.size()), 0.7, 0.95))
 		_card(info, v.id_col)
-		v.position = Vector3(info["x"], world.walk_y(info["x"], info["z"]), info["z"])
+		var p0: Vector2 = world.push_out(Vector2(info["x"], info["z"]))
+		v.position = Vector3(p0.x, world.walk_y(p0.x, p0.y), p0.y)
 		v.target = v.position
 		agents[info["id"]] = v
 		ainfo[info["id"]] = info
@@ -1045,6 +1127,8 @@ func _unhandled_input(e: InputEvent) -> void:
 			KEY_KP_SUBTRACT, KEY_MINUS: _on_button("slower")
 			KEY_K: _on_button("network")
 			KEY_H: _on_button("admin")
+			KEY_L: _on_button("resultats")
+			KEY_Y: _on_button("comparer")
 			KEY_I: _on_button("text")
 			KEY_J: narr_sous_titre = not narr_sous_titre    # sous-titre du narrateur : afficher / cacher
 			KEY_O:                                    # voix du narrateur : couper / remettre (le sous-titre reste)
@@ -1122,7 +1206,8 @@ func _camera(delta: float) -> void:
 		mv -= r
 	focus += mv * dist * 0.6 * delta
 	if cine:
-		yaw += delta * 0.08
+		yaw += delta * cine_v
+	dist = max(4.0, dist + dist_v * delta)
 	if follow and sel != "" and agents.has(sel):
 		focus = focus.lerp(agents[sel].position, min(1.0, delta * 2.0))
 		dist = lerp(dist, follow_dist, min(1.0, delta * 0.8))
@@ -1139,6 +1224,36 @@ func _camera(delta: float) -> void:
 	cam_attr.dof_blur_far_transition = d * 0.8
 	cam_attr.dof_blur_near_distance = d * 0.55
 	cam_attr.dof_blur_near_transition = d * 0.35
+
+## Film (--plan) : applique les étapes du plan de caméra dont l'heure (secondes de film) est passée ; la caméra y va en douceur (_cam_vers).
+func _appliquer_plan() -> void:
+	while not plan.is_empty() and film_ms / 1000.0 >= float(plan[0]["t"]):
+		var p: Dictionary = plan.pop_front()
+		if p.has("focus"):
+			focus = Vector3(float(p["focus"][0]), 0, float(p["focus"][1]))
+		if p.has("dist"):
+			dist = float(p["dist"])
+		if p.has("yaw"):
+			yaw = float(p["yaw"])
+		if p.has("pitch"):
+			pitch = float(p["pitch"])
+		if p.has("cine"):
+			cine = bool(p["cine"])
+		if p.has("rot"):
+			cine_v = float(p["rot"])
+		if p.has("dist_v"):
+			dist_v = float(p["dist_v"])
+		if p.has("select"):
+			sel = str(p["select"])
+		if p.has("follow"):
+			follow = bool(p["follow"])
+		if p.has("follow_dist"):
+			follow_dist = float(p["follow_dist"])
+		if p.has("fpv"):
+			fpv = bool(p["fpv"])
+		if p.has("texte"):
+			show_text = bool(p["texte"])
+			txt.visible = show_text
 
 ## Amène la caméra vers une position et un point visé, en douceur : amortie, et encore plus lente juste après un changement
 ## de mode (entrée ou sortie de la vue par les yeux), pour un mouvement continu plutôt qu'une coupure.
@@ -1190,7 +1305,7 @@ func _hud() -> void:
 	var ech: float = float(run_info.get("time_scale", 1))
 	badge.text = ("● REJEU" if replay else "● EN DIRECT") + ("  ·  PAUSE" if paused else "  ×%s" % (str(int(ech)) if ech == int(ech) else str(ech)))
 	(badge.get_theme_stylebox("normal") as StyleBoxFlat).bg_color = Color(0.2, 0.45, 0.85, 0.92) if replay else (Color(0.45, 0.45, 0.5, 0.92) if paused else Color(0.85, 0.1, 0.15, 0.92))
-	badge.visible = false                                         # badge retiré : la vitesse et le rejeu restent indiqués dans le panneau de gauche
+	badge.visible = shot.has("badge")                             # --badge=1 (vidéo de rendu) : run réel ou rejeu, et accélération, toujours à l'écran ; sinon dans le panneau de gauche
 	badge.position = Vector2(title_panel.position.x + (title_panel.size.x - badge.size.x) * 0.5, title_panel.position.y + title_panel.size.y + 8) if title_panel.visible else Vector2(vs.x * 0.5 - badge.size.x * 0.5, 14)
 	feed_panel.position.y = vs.y - feed_panel.size.y - 14
 	_narrer_secours()

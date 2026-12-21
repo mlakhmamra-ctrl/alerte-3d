@@ -8,7 +8,8 @@ Ce rapport donne une vue d'ensemble du projet : la question posée, l'architectu
 ## Résumé
 
 Pendant une crue, les habitants d'un quartier fictif, Rive-Claire, doivent décider **sans chef** s'ils partent, quand, par où et vers quel refuge. Ils reçoivent les bulletins de la mairie, une rumeur (« le Pont Central est fermé ») et les messages de leurs voisins. Par défaut, 100 habitants sont simulés : 20 raisonnent avec un LLM (`qwen2.5` 7b ou 0.5b,
-en local avec Ollama), les 80 autres suivent des règles explicites. Chaque décision passe par un graphe LangGraph. La mémoire et le RAG des habitants sont dans PostgreSQL avec pgvector. Tous les événements passent par Kafka et sont affichés dans une scène 3D Godot. Chaque run est enregistré et peut être rejoué sans appel à un LLM.
+en local avec Ollama), les 80 autres suivent des règles explicites. Pour les vidéos, 56 habitants ont un LLM, partagés
+entre Ollama (local) et Groq (cloud), et **OpenJev** supervise leurs décisions (section 3 et 6.8). Chaque décision passe par un graphe LangGraph. La mémoire et le RAG des habitants sont dans PostgreSQL avec pgvector. Tous les événements passent par Kafka et sont affichés dans une scène 3D Godot. Chaque run est enregistré et peut être rejoué sans appel à un LLM.
 
 Principaux résultats :
 
@@ -37,6 +38,8 @@ est décrit dans [corpus.md](corpus.md).
 ## 2. Architecture
 
 ```
+ OpenJev (superviseur, Laya 1.0, GPU) ◄─HTTP─┐        Groq (cloud, option) ◄─HTTPS─┐
+                                             ▼                                     ▼
  Ollama (LLM) ◄─HTTP─► sim (Python) ──► Kafka alerte.events ──┬──► gateway ──WebSocket──► Godot 3D
                         │    ▲                                 │      │   ▲                   │
                         │    └───────── alerte.commands ◄──────┼──────┼───┴───────────────────┘
@@ -56,6 +59,8 @@ Le schéma complet, avec les lieux de stockage, est dans [architecture.md, secti
 | `kafka`                       | le bus d'événements (mode KRaft, sans Zookeeper)                    |
 | `gateway`                     | valide chaque événement, calcule les indicateurs, relaie vers Godot |
 | `ollama`                      | modèles de langage et d'embeddings, en local                         |
+| OpenJev (option, autre compose) | superviseur des décisions : une probabilité par action, en un passage (port 8080, sur le GPU) |
+| Groq (option, cloud)            | deuxième API de LLM ; `LLM_REPARTITION=local,groq` partage les habitants LLM entre Ollama et Groq |
 | `postgres`                    | mémoire des habitants et recherche documentaire (pgvector)           |
 | `spark-batch`, `spark-flux` | analyse de tous les runs, et agrégats en direct sur le flux          |
 | Godot 4                         | la vue 3D, sur le PC, hors Docker (il a besoin de la carte graphique) |
@@ -66,7 +71,7 @@ Le schéma complet, avec les lieux de stockage, est dans [architecture.md, secti
 - **contrat d'événements versionné** `alerte.event/1` ([evenements.md](evenements.md)) : enveloppe commune, champs
   obligatoires par type, validation dans la passerelle, file de lettres mortes `alerte.dlq` ;
 - **un même code pour les indicateurs** dans la simulation et dans la passerelle : les deux calculs ne peuvent pas diverger ;
-- **tolérance aux pannes** : LLM en échec → règles ; PostgreSQL absent → mémoire en RAM ; API en échec → API suivante.
+- **tolérance aux pannes** : LLM en échec → règles ; PostgreSQL absent → mémoire en RAM ; API en échec → API suivante ; LLM en retard → décision d'OpenJev ; Kafka bloqué → envoi abandonné après 5 s (le JSONL garde tout).
 
 ## 3. Les choix techniques et leurs mesures
 
@@ -81,6 +86,9 @@ Chaque choix est détaillé dans [architecture.md, section 3](architecture.md) :
 | mémoire et RAG            | RAM, base vectorielle dédiée, PostgreSQL + pgvector       | **PostgreSQL + pgvector**                         | rappel d'un souvenir pertinent dans les 3 premiers : 90 % (mots + sens) contre 17 % (mots seuls)                                                                  |
 | orchestration de l'agent   | boucle maison, framework multi-agents, LangGraph            | **LangGraph** pour l'ordre des étapes            | runs à règles inchangés après l'ajout du graphe ; chemin tracé dans chaque `agent.think`                                                                   |
 | historique                 | Kafka seul, base seule, JSONL                               | **un JSONL par run**                              | Spark relit 797 Mo et 1 074 348 événements en 95 s ; rejeu sans LLM                                                                                             |
+| supervision des décisions  | LLM seul, OpenJev seul, OpenJev d'abord puis LLM            | **OpenJev d'abord, LLM si doute, OpenJev en secours** | p95 d'une décision 21 s au lieu de 50 à 99 s avec le LLM seul ; OpenJev décide seul dans 5 à 8 % des cas (runs 7c5ce863, 7721db0c, e817faf9) |
+| API des LLM                | Ollama seul, Ollama + Groq                                  | **Ollama + Groq** pour 56 habitants LLM           | Groq ne sert que 8 à 11 appels par run : il refuse souvent la sortie JSON (http 400) et l'appel bascule sur Ollama                                        |
+| règle de l'eau             | `prudent`, `realiste`, `strict` 10/20 cm, `strict` 5 cm     | **`strict` 5 cm par défaut**                      | hauteur d'eau maximale sous un habitant qui marche : 5 cm (20 cm avant) ; personne ne traverse la rivière hors du pont (run e817faf9)                 |
 
 ## 4. Les agents
 
@@ -103,6 +111,12 @@ Chaque décision publie le chemin suivi dans le graphe, ce que le RAG a retrouv�
 ### Qui pense avec un LLM
 
 Le **grand modèle** (7b) va aux habitants dont le rôle demande de **juger** : Karim se souvient de la crue de 2019 (une crue fictive du passé du quartier, décrite dans le [corpus](corpus.md)), Salma vérifie l'émetteur et la date. Le **petit modèle** (0.5b) va à ceux qui **relaient** : Adam, Hiba. Les habitants dont le comportement se résume à un seuil clair restent à **règles**. Au-delà des 12 de la fiche, 16 voisins générés ont un LLM. Tout se règle dans `.env` (`LLM_AGENTS`, `LLM_EXTRA`, `LLM_BIG`, `LLM_SMALL`).
+Pour les vidéos, `LLM_EXTRA=46` : 56 habitants LLM, 28 sur Ollama (`qwen2.5` 7b / 0.5b) et 28 sur Groq (`gpt-oss-120b` / `qwen3`).
+
+**Supervision par OpenJev** (`LLM_SUPERVISEUR=openjev`). OpenJev répond d'abord, avec une probabilité par action. Si son
+action est valide et que sa probabilité atteint 0,35, elle est appliquée sans appel au LLM. Sinon le LLM de l'habitant a
+20 s ; s'il tarde ou répond mal, la décision d'OpenJev est appliquée et un incident `llm_retard` est publié. Le champ
+`supervision` de `agent.think` dit quel chemin a été suivi ([evenements.md](evenements.md)).
 
 ### Mémoire
 
@@ -382,13 +396,35 @@ source, 79 réponses illisibles (rattrapées par les règles) et **84 incidents 
 situation. La mémoire était en RAM : les runs avec PostgreSQL, plus lents, n'ont pas été refaits. Ces résultats
 décrivent ce qui s'est passé ; il faudrait plus de runs pour mesurer précisément l'effet de la minute avec des LLM.
 
+### 6.8 Supervision OpenJev et règle stricte de l'eau (20-21 décembre 2026)
+
+Runs à 100 habitants, dont 56 LLM (Ollama + Groq), supervisés par OpenJev :
+
+| run | règle de l'eau | `seul` / `escalade` / `secours` | décision : moyenne, p95 | refuge / abri / victimes |
+|---|---|---|---|---|
+| 7c5ce863 | `realiste` | 29 / 170 / 123 | 11,6 s, 20,5 s | 60 / 39 / 1 |
+| 7721db0c | `strict` 10/20 cm | 18 / 112 / 224 | 13,4 s, 21,1 s | 22 / 76 / 0 |
+| e817faf9 | `strict` 5 cm | 27 / 162 / 213 | 11,7 s, 21,0 s | 22 / 76 / 1 |
+| c254a3af (vidéo du rendu) | `strict` 5 cm | 18 / 5 / 162 | 24,8 s, 43,8 s | 20 / 79 / 1 |
+
+- Avec la supervision, une décision arrive presque toujours avant le délai de 20 s ; le LLM seul met 19 à 35 s en moyenne
+  (p95 de 50 à 99 s).
+- OpenJev doute souvent (18 à 35 % sur l'action choisie) : il décide seul dans 5 à 8 % des cas.
+- La règle stricte vide les rues : moins d'habitants atteignent un refuge (22 au lieu de 60), presque tous les autres
+  s'abritent dans le bâtiment le plus proche. La victime du run e817faf9 (A99) ne pouvait pas monter d'escaliers.
+- Le run c254a3af est celui de la vidéo : Godot, l'enregistrement et les LLM partageaient la carte graphique, et le run
+  passait en ×20 puis ×60. Les LLM ont donc presque toujours tardé : 162 décisions sur 186 sont des secours d'OpenJev.
+- Ces chiffres viennent d'un seul run par réglage : ils décrivent, ils ne prouvent pas.
+
 ## 7. Visualisation
 
 | interface                                                                    | ce qu'elle montre                                                                                                                                                                                                                                                                                         |
 | ---------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | **Godot 3D** ([godot/](../godot/))                                      | la scène en direct : terrain, eau qui monte, habitants (couleur du gilet = état, orbe = agent LLM), impulsions des messages ; inspecteur d'agent (profil, croyances, mémoire, justification, documents retrouvés) ; indicateurs en direct ; commandes (alerte, rumeur, pont, réseau, pause, vitesse) |
 | **Application d'analyse** ([analyse/index.html](../analyse/index.html)) | dans le navigateur, sans rien envoyer : courbes, carte avec les trajets rejoués, chronologie, fiche de chaque habitant, effet d'un paramètre                                                                                                                                                            |
-| **Gestion des villageois** ([admin/index.html](../admin/index.html))    | réglage des profils, connecté par WebSocket                                                                                                                                                                                                                                                             |
+| **Gestion des villageois** ([admin/index.html](../admin/index.html))    | réglage des profils, connecté par WebSocket (touche H dans Godot) ; un nouveau run ne perd plus les réglages pas encore appliqués                                                                                                                                                                         |
+| **Résultats d'un run** ([tools/resultats.py](../tools/resultats.py))   | page mise à jour pendant le run (touche L dans Godot) : sort final de chaque habitant et pourquoi, décisions et justifications, souvenirs retrouvés par le RAG, messages, indicateurs, statistiques des LLM                                                                                                                                                                                                |
+| **Comparer les runs** ([tools/comparer.py](../tools/comparer.py))      | tous les runs enregistrés, avec leurs réglages ; on coche ceux à comparer, côte à côte (refuge, victimes, contexte commun, tokens, latence…) (touche Y dans Godot)                                                                                                                                                                                                                                  |
 | **Rejeu expliqué** ([tools/rejouer_3d.py](../tools/rejouer_3d.py))     | un run enregistré, rejoué dans Godot avec des explications à chaque moment clé, sans LLM                                                                                                                                                                                                              |
 
 **Narrateur IA et son** ([sim/narrateur.py](../sim/narrateur.py)). Pendant un run en direct, un narrateur raconte les
@@ -413,8 +449,13 @@ Pour la vidéo, le narrateur dit aussi, **sans LLM** (des chiffres ne doivent pa
 les paramètres du run (habitants, agents LLM et modèles, mode) et qu'il s'agit d'un run réel ; le contenu d'une fiche gardée
 ouverte (dernier souvenir et justification, cités mot pour mot) ; les paliers des indicateurs d'émergence (contexte commun à
 50 % puis 75 %, 40 % des habitants vers le même refuge) ; et à la fin, ce que le run montre (au refuge, victimes, contexte commun
-moyen, part des habitants LLM et à règles au refuge, part des habitants qui connaissent l'état réel du pont). Godot affiche en permanence
-« EN DIRECT ×4 » ou « REJEU ×4 » (ou « PAUSE ») : le spectateur sait si le run est réel et s'il est accéléré.
+moyen, part des habitants LLM et à règles au refuge, part des habitants qui connaissent l'état réel du pont). La vitesse (×1 à ×60, touches + et −)
+s'affiche à l'écran. Le badge « EN DIRECT ×4 » / « REJEU ×4 » / « PAUSE » s'affiche avec l'option `--badge=1`.
+
+**Corrections de l'affichage (décembre 2026).** Des habitants entraient dans les maisons par le mur, et d'autres disparaissaient
+au milieu de la rue quand ils s'abritaient. Godot (`world_builder.gd`, `main.gd`) construit maintenant chaque maison avec son
+allée et sa porte libres, pousse hors des murs un point qui tombe dans un bâtiment, et fait marcher l'habitant abrité jusqu'à
+la porte la plus proche qu'il peut atteindre sans traverser de mur, avant de le cacher.
 
 ## 8. Déploiement et pipelines
 
@@ -497,6 +538,12 @@ fait, et ce qui reste. Le détail chiffré est dans [bilan_problemes.md](bilan_p
 | **Spark** | saturation de la mémoire ; sous Windows, lecture impossible sans les outils Hadoop | traitement revu (797 Mo en 95 s) ; jobs lancés dans Docker (`scripts/spark.bat`) | **corrigé** / **contourné** sous Windows |
 | **Ambiguïté sur la « crue de 2019 »** | le corpus cite une crue passée, qui pouvait passer pour un fait réel | le rapport précise qu'il s'agit d'une crue **fictive** du quartier, inventée pour le corpus | **corrigé** |
 | **Démo non reproductible** | la démo PostgreSQL à 100 habitants chargeait un run absent du dépôt ; un fichier SQL en double | la démo utilise `scene_rumeur_100.jsonl`, versionné ; doublon supprimé ; chaque fichier est justifié dans [guide_des_fichiers.md](guide_des_fichiers.md) | **corrigé** |
+| **Des habitants marchaient dans l'eau** | sur les vidéos, des habitants marchaient dans 20 à 40 cm d'eau | `REGLES_EAU=strict` par défaut, seuil à 5 cm : personne n'entre dans une rue inondée, qui est dehors s'abrite ; la consigne `securite-01` du corpus et le prompt le disent ; traverser la rivière hors du pont est mortel (section 6.8) | **corrigé** : 5 cm au plus sous un habitant qui marche (run e817faf9) |
+| **LLM trop lents pour 56 habitants** | LLM seul : 19 à 35 s en moyenne par décision, p95 jusqu'à 99 s | supervision OpenJev (section 4) ; OpenJev déplacé du processeur vers le GPU ; partage des habitants entre Ollama et Groq | **atténué** : p95 d'une décision vers 21 s |
+| **Ollama saturait la mémoire** | 8 Go de cache par runner, la mémoire montait pendant le run | `LLAMA_ARG_CACHE_RAM: "512"` dans `docker-compose.yml` | **corrigé** |
+| **La simulation se figeait** | quand Kafka ne répondait plus, l'envoi attendait sans fin | envoi limité à 5 s (`KAFKA_DELAI`), puis pause de 30 s ; l'événement reste dans le JSONL | **corrigé** |
+| **Liste des habitants perdue** | Godot ou la page Villageois ouverts en retard ne recevaient plus `run.start` (la passerelle ne garde que 4000 événements) | la passerelle garde `run.start` à part et l'envoie en premier (`gateway/main.py`) | **corrigé** |
+| **Habitants à travers les murs, ou qui disparaissent** | 84 maisons sur 100 n'étaient pas construites (trop près de la rue) ; les habitants abrités disparaissaient sur place | maisons et allées libres, points poussés hors des murs, marche jusqu'à la porte la plus proche (section 7) | **corrigé** à l'affichage |
 | **Changement de comportement non voulu** | une modification du code pouvait changer les résultats sans qu'on le voie | test de reproductibilité bit à bit (empreintes des runs à règles) et intégration continue à chaque push | **en place** |
 
 ### 11.2 Les limites qui restent
@@ -507,6 +554,12 @@ fait, et ce qui reste. Le détail chiffré est dans [bilan_problemes.md](bilan_p
 - **Croyance sur le danger non corrigée.** Le garde-fou `danger_ignored` signale l'incohérence mais garde la décision du LLM ; la variante qui force la croyance « danger » n'a pas été testée.
 - **Valeurs de maquette.** Les seuils de danger et de dégâts, et les réflexes face à l'eau, sont des ordres de grandeur, pas des données réelles. L'étude de sensibilité montre que l'évacuation n'en dépend pas, mais le nombre exact de victimes, si. Les chiffres de l'étude des paramètres datent d'avant `REGLES_EAU=realiste`.
 - **Énergie** non mesurée ; **latence de Kafka** non mesurée.
+- **OpenJev doute souvent.** Sa confiance sur l'action choisie est de 18 à 35 % : il ne décide seul que dans 5 à 8 % des cas.
+- **Groq sert peu.** Il refuse souvent la sortie JSON (http 400 « Failed to validate JSON ») ; l'appel bascule sur Ollama.
+- **Les LLM ralentissent quand la carte graphique est partagée** avec Godot et l'enregistrement, et en accéléré (×20, ×60) : sur le run de la vidéo, 162 décisions sur 186 sont des secours d'OpenJev.
+- **La règle stricte a un coût.** Les habitants qui ne montent pas d'escaliers, renvoyés chez eux dès 5 cm, peuvent devenir victimes.
+- **Domiciles dans un bâtiment.** Quelques domiciles du plan tombent dans l'école ou une maison voisine. Godot corrige l'affichage ; la simulation, non.
+- **Mesures de la supervision sur un seul run** par réglage.
 
 ## 12. Reproduire
 

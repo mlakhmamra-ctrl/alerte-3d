@@ -265,3 +265,65 @@ def test_contrat_evenements():
     assert not valid({**bon, "data": {}})
     assert not valid({**bon, "type": "agent.teleport"})
     assert not valid({**bon, "schema": "alerte.event/2"})
+
+
+# ---------- supervision OpenJev ----------
+REPONSE = {"croyance": {"pont_central": "inconnu", "refuge": "ecole", "danger_imminent": True}, "risque": 60, "action": "partir",
+           "itineraire": "aucun", "justification": "l'eau monte", "message": ""}
+
+
+class FauxLLM:
+    """Client LLM factice : un superviseur OpenJev qui répond tout de suite, et un LLM d'habitant qui répond après `lent` secondes."""
+    def __init__(s, confiance, lent=0.0, action_llm="rester"):
+        """Confiance d'OpenJev, retard du LLM (s) et action qu'il choisit."""
+        from llm import Stats
+        s.sup, s.seuil, s.delai, s.stats = True, .35, .2, Stats()
+        s.confiance, s.lent, s.action_llm = confiance, lent, action_llm
+
+    async def superviser(s, tier, state, schema):
+        """Réponse immédiate d'OpenJev, avec sa confiance."""
+        return {**REPONSE, "_confiance": s.confiance, "_api": "openjev", "_model": "laya-1.0"}
+
+    async def ask(s, agent, tier, system, user, schema):
+        """Réponse du LLM de l'habitant après `lent` secondes."""
+        await asyncio.sleep(s.lent)
+        return {**REPONSE, "action": s.action_llm, "_api": "local", "_model": "qwen2.5:7b"}
+
+
+class FauxMonde:
+    """Monde factice : juste le client LLM, la scène et la liste des incidents publiés."""
+    def __init__(s, llm):
+        """Monde vide autour du client LLM factice."""
+        s.llm, s.scene, s.incidents = llm, set(), []
+
+    async def incident(s, a, kind, detail):
+        """Garde le type de chaque incident publié."""
+        s.incidents.append(kind)
+
+
+def decider(llm):
+    """Fait décider un habitant LLM (A20) avec ce client factice ; renvoie la décision et les incidents."""
+    a = agents.Agent.__new__(agents.Agent)
+    a.id, a.kind, a.inbox_read, a.bridge_seen, a.water_seen = "A20", "big", [], False, 0.0
+    a.system_prompt = lambda w: "Tu es Voisin 20. Ta confiance dans les alertes officielles est de 3/5."
+    w = FauxMonde(llm)
+    return asyncio.run(a.decider_llm(w, "Il est 09:10.\nTa famille : personne.")), w
+
+
+@pytest.mark.parametrize("confiance, lent, mode, action", [
+    (.6, 0.0, "openjev_seul", "partir"),        # OpenJev sûr de lui : le LLM n'est pas appelé
+    (.2, 0.0, "escalade", "rester"),            # pas assez sûr : le LLM de l'habitant décide
+    (.2, 1.0, "secours_openjev", "partir"),     # LLM en retard : la réponse d'OpenJev est appliquée, sans attendre
+])
+def test_supervision_openjev(confiance, lent, mode, action):
+    """Supervision OpenJev : décide seul s'il est sûr, passe la main au LLM sinon, et remplace un LLM en retard."""
+    d, w = decider(FauxLLM(confiance, lent))
+    assert d["supervision"]["mode"] == mode and d["action"] == action
+    assert len(w.llm.stats.dec_lat) == 1 and w.llm.stats.dec_lat[0] < 900      # jamais plus que le délai (0,2 s) + marge
+    assert ("llm_retard" in w.incidents) == (mode == "secours_openjev")
+
+
+def test_regle_stricte_personne_ne_marche_dans_l_eau(monkeypatch):
+    """REGLES_EAU=strict : même sans croire au danger, un habitant refuse une rue à 5 cm d'eau et s'abrite dès 5 cm."""
+    monkeypatch.setattr(agents, "REGLES_EAU", "strict")
+    assert habitant(danger=False).water_limits() == (agents.STRICT_DEPTH, agents.STRICT_SHELTER) == (0.05, 0.05)

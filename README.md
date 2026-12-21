@@ -25,12 +25,12 @@ Projet « Mondes Vivants » (5A IABD, thématique ESSAIM). Pendant une crue, les
 |                                  |                                                                                                                                                                                                |
 | -------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | **Population**             | 100 habitants par défaut : les 12 de la fiche et des voisins générés, en foyers de 2 à 3 personnes (jusqu'à 400)                                                                         |
-| **Qui pense avec un LLM**  | 20 habitants par défaut (4 de la fiche et 16 voisins), les 80 autres suivent des règles                                                                                                      |
-| **LLM**                    | Ollama en local (`qwen2.5:7b` et `qwen2.5:0.5b`) ou API compatibles OpenAI ; embeddings `nomic-embed-text`                                                                               |
+| **Qui pense avec un LLM**  | 20 habitants par défaut (4 de la fiche et 16 voisins), les 80 autres suivent des règles ; 56 sur les runs des vidéos (`LLM_EXTRA=46`)                                                                                                      |
+| **LLM**                    | Ollama en local (`qwen2.5:7b` et `qwen2.5:0.5b`) et Groq (`gpt-oss-120b`, `qwen3`) ; **OpenJev** (modèle Laya) supervise les décisions en option ; embeddings `nomic-embed-text`                                                                               |
 | **Décision des agents**   | graphe LangGraph : observer → se souvenir (RAG) → décider (LLM) → valider → agir, avec repli sur les règles                                                                              |
 | **Mémoire et RAG**        | PostgreSQL + pgvector pendant le run : souvenirs, messages, tableau commun du quartier, corpus                                                                                                 |
 | **Quartier**               | plan de la fiche au centre, quartiers Ouest et Est, 5 refuges (99 places) ; crue lente, rapide ou éclair                                                                                      |
-| **Runs**                   | 3 runs versionnés dans `data/runs/`, dont 2 avec de vrais LLM. En local : 257 runs, dont 97 avec des décisions de vrais LLM (relevé du 30 novembre 2026, non versionnés car trop lourds) |
+| **Runs**                   | 5 runs versionnés dans `data/runs/`, dont 4 avec de vrais LLM (dont les runs des deux vidéos, a290f4e7 et c254a3af). En local : 257 runs, dont 97 avec des décisions de vrais LLM (relevé du 30 novembre 2026, non versionnés car trop lourds) |
 | **Étude des paramètres** | 105 runs à règles (21 configurations × 5 graines) : [docs/analyse_parametres.md](docs/analyse_parametres.md)                                                                                 |
 
 ## Prérequis
@@ -80,10 +80,12 @@ LLM_BIG=qwen2.5:3b
 | --------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------- |
 | `N_AGENTS`                | **nombre d'habitants** (12 à 400)                                                                                                            | `100`                          |
 | `LLM_AGENTS`              | habitants de la fiche qui pensent avec un LLM (`none` = 100 % règles, la baseline)                                                               | `A04,A05,A06,A11`              |
-| `LLM_EXTRA`               | nombre d'habitants générés qui pensent aussi avec un LLM                                                                                         | `16`                           |
+| `LLM_EXTRA`               | nombre d'habitants générés qui pensent aussi avec un LLM (46 + les 4 de la fiche = 50 LLM sur 100)                                               | `46`                           |
 | `MODE`                    | **mode d'exécution** : `async` (chacun à son rythme, la latence du LLM coûte du temps) ou `sync` (pas de 30 s, on attend le plus lent) | `async`                        |
 | `LLM_BIG`, `LLM_SMALL`  | **les deux modèles** (grand et petit), noms Ollama ou de l'API                                                                               | `qwen2.5:7b`, `qwen2.5:0.5b` |
-| `LLM_BACKENDS`            | où envoyer les appels LLM (`local`, `groq`…, plusieurs possibles)                                                                             | `local`                        |
+| `LLM_BACKENDS`            | où envoyer les appels LLM (`local`, `groq`, `openjev`…, plusieurs possibles ; une API `openjev` a `LLM_OPENJEV_PROVIDER=openjev`)               | `local`                        |
+| `LLM_SUPERVISEUR`         | API OpenJev qui **supervise toutes les décisions LLM** : répond en premier (~0,5 s) ; suffit si elle est sûre (`LLM_SUPERVISION_SEUIL`, 0.35) ; sinon le LLM a `LLM_SUPERVISION_DELAI` s (20), et s'il est en retard ou se trompe de format, la réponse d'OpenJev est appliquée | vide (pas de supervision) |
+| `LLM_REPARTITION`         | API attitrée de chaque habitant LLM, à tour de rôle (`local,groq` = moitié Ollama, moitié Groq) ; bascule sur une autre si la sienne tombe ; vide = toutes | vide                           |
 | `OLLAMA_COUCHES_GPU`      | couches du grand modèle mises sur la carte graphique (le reste sur le processeur), pour laisser de la mémoire à Godot sur une carte de 8 Go ; vide : Ollama décide | vide                           |
 | `EMBED_MODEL`             | modèle d'embeddings du RAG                                                                                                                         | `nomic-embed-text`             |
 | `TIME_SCALE`              | vitesse du temps (1 = temps réel, un run dure 1 h)                                                                                                 | `1`                            |
@@ -93,7 +95,7 @@ LLM_BIG=qwen2.5:3b
 | `PANNE_RESEAU`            | heure de coupure du réseau mobile, ou `none`                                                                                                     | `none`                         |
 | `MONDE`                   | `etendu` (3 quartiers, 5 refuges) ou `fiche` (plan exact de la fiche, 2 refuges)                                                                | `etendu`                       |
 | `MEMOIRE`                 | `postgres` (repli automatique en RAM) ou `ram`                                                                                                  | `postgres`                     |
-| `REGLES_EAU`              | réflexes face à l'eau : `realiste` (une croyance fausse expose au danger, abris parfois de plain-pied) ou `prudent` (ancien comportement) | `realiste`                     |
+| `REGLES_EAU`              | réflexes face à l'eau : `strict` (marcher dans l'eau est dangereux : personne n'entre dans une rue à 5 cm d'eau, abri dès 5 cm), `realiste` (une croyance fausse expose au danger, abris parfois de plain-pied) ou `prudent` (ancien comportement) | `strict`                       |
 | `NARRATEUR`               | narrateur IA en direct : une phrase dite à voix haute et sous-titrée après chaque moment fort (`1`) ou rien (`0`) | `1` |
 | `SEED`                    | graine du hasard                                                                                                                                    | `1`                            |
 
@@ -101,10 +103,12 @@ Quel modèle selon la machine : [docs/architecture.md, section 5](docs/architect
 
 ## Rejouer un run sans LLM
 
-Chaque run est enregistré en entier dans `data/runs/<run_id>.jsonl`. Trois runs sont versionnés :
+Chaque run est enregistré en entier dans `data/runs/<run_id>.jsonl`. Cinq runs sont versionnés :
 
 | fichier                             | contenu                                                                                                                   |
 | ----------------------------------- | ------------------------------------------------------------------------------------------------------------------------- |
+| `c254a3af.jsonl`                  | run de la vidéo du rendu : 100 habitants, dont 56 LLM (Ollama + Groq) supervisés par OpenJev, mode async, règle de l'eau `strict` |
+| `a290f4e7.jsonl`                  | run de la première vidéo : 100 habitants, dont 20 LLM (`qwen2.5` 7b / 0.5b), mode async |
 | `scene_rumeur_100.jsonl`          | 100 habitants, dont 20 avec `qwen2.5:7b`, mode sync ([docs/scenes/scene_rumeur_100.md](docs/scenes/scene_rumeur_100.md)) |
 | `scene_rumeur.jsonl`              | 30 habitants, dont 2 avec `qwen2.5:7b`, mode sync ([docs/scenes/scene_rumeur.md](docs/scenes/scene_rumeur.md))           |
 | `exemple_regles_pont_ferme.jsonl` | 12 habitants, 100 % règles (sert aux démos PostgreSQL et aux tests)                                                     |
@@ -125,7 +129,9 @@ orbe au-dessus de la tête = agent LLM, impulsions entre habitants = messages. *
 
 **Injecter un événement en direct** : **A** alerte · **U** rumeur · **B** fermer le pont · **K** couper le réseau.
 Autres touches : **Espace** pause · **R** relancer · **+ / −** vitesse du temps · **V** vue à la première personne ·
-**H** gestion des villageois · **O** couper ou remettre les voix · **J** sous-titre du narrateur.
+**H** gestion des villageois · **O** couper ou remettre les voix · **J** sous-titre du narrateur ·
+**L** résultats du run affiché · **Y** comparer les runs (tous les runs de `data/runs`, d'hier, d'aujourd'hui… : on coche ceux à comparer,
+la page les met côte à côte avec l'écart au run de référence ; aussi `python tools/comparer.py`).
 
 **Son** : un narrateur IA raconte à voix haute les moments forts (voix « siwis » ; sous-titre en option, touche **J**) ; il présente le run au départ (paramètres, run réel), annonce par les yeux de qui on voit (touche **V**), commente la fiche d'un habitant gardée ouverte (sa mémoire, sa justification), les paliers des indicateurs et, à la fin, ce que le run montre ; un badge **EN DIRECT ×N** ou **REJEU ×N** reste affiché ; chaque bulletin de la mairie déclenche une sirène ; la pluie et l'eau montent avec la crue. La voix est fabriquée par Piper dans la passerelle, sans Internet ; c'est la seule voix. Le narrateur ne raconte que des événements publiés par la simulation : sa phrase est écartée si elle contient un chiffre absent du fait, et la phrase écrite sans LLM est dite à la place.
 
@@ -168,6 +174,12 @@ Le rôle de chaque fichier : [docs/guide_des_fichiers.md](docs/guide_des_fichier
 - Plusieurs écarts à la fiche sont assumés et réglables : quartier étendu, population de 100, vitesse de crue.
 - Les seuils de danger et de dégâts, et les réflexes face à l'eau (`REGLES_EAU`), sont des paramètres de maquette, pas des données réelles.
 - La qualité des réponses des LLM reste inégale : voir [docs/bilan_problemes.md](docs/bilan_problemes.md).
+- OpenJev doute souvent (18 à 35 % sur l'action choisie) : il ne décide seul que dans 5 à 8 % des cas.
+- Groq sert peu : il refuse souvent la sortie JSON (http 400) et l'appel bascule sur Ollama.
+- Les LLM ralentissent quand la carte graphique est partagée avec Godot et l'enregistrement, et en accéléré (×20, ×60).
+- La règle stricte de l'eau (5 cm) vide les rues, mais les habitants qui ne montent pas d'escaliers, renvoyés chez eux, peuvent devenir victimes.
+- Quelques domiciles du plan tombent dans un bâtiment : Godot corrige l'affichage, pas la simulation.
+- Toutes les limites, avec ce que nous avons fait : [rapport, section 11](docs/rapport_technique.md#11-limites-rencontrées-et-ce-que-nous-avons-fait).
 
 ## Documentation
 

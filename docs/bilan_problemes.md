@@ -72,6 +72,10 @@ Ces observations viennent d'une seule simulation, la [scène de la rumeur](scene
   personne en danger »). Avec `REGLES_EAU=realiste` (par défaut), il s'avance plus loin dans l'eau, certains abris sont
   de plain-pied et 10 % des habitants sont téméraires ([rapport, section 6.5](rapport_technique.md)). Les chiffres
   ci-dessus datent d'avant ce changement ; `REGLES_EAU=prudent` redonne l'ancien comportement.
+  Depuis le 20/12/2026, la règle par défaut est `REGLES_EAU=strict` : on voyait des habitants marcher dans 30 à 40 cm d'eau,
+  ce qui est dangereux. Personne n'entre plus dans une rue à 5 cm d'eau, et qui est dehors quand l'eau atteint 5 cm s'abrite
+  aussitôt dans le bâtiment le plus proche (10 et 20 cm jusqu'au 21/12/2026 : on voyait encore des gens marcher dans l'eau) ; la consigne `securite-01` du corpus et le prompt des habitants LLM le disent aussi.
+  Sur la graine 1 sans LLM : 1 habitant pris dans l'eau au lieu de 23, 2 victimes au lieu de 5. `realiste` reste disponible.
 
 Détails : [analyse_parametres.md](analyse_parametres.md).
 
@@ -88,6 +92,17 @@ Détails : [analyse_parametres.md](analyse_parametres.md).
 | Sous Windows, Spark ne lit pas les fichiers sans les outils Hadoop                                                                                                                                                                    | contourné avec Docker                                                                              |
 | Enregistrement vidéo lent (21 min pour les 10 min d'Adam) et fichiers lourds                                                                                                                                                         | toujours présent                                                                                   |
 | Certains paramètres manquent dans les anciennes simulations                                                                                                                                                                          | toujours présent : « crue ? » dans le rapport Spark                                              |
+| Avec 56 habitants LLM, une décision prenait 19 à 35 s en moyenne (p95 jusqu'à 99 s)                                                                                                         | atténué : supervision OpenJev, p95 vers 21 s ([architecture, 3.8](architecture.md)) |
+| OpenJev sur le processeur était trop lent                                                                                                                                                    | corrigé : OpenJev tourne sur le GPU (médiane 496 ms) |
+| OpenJev doute souvent (18 à 35 % sur l'action choisie) : il décide seul dans 5 à 8 % des cas                                                                                                | toujours présent |
+| Groq refuse souvent la sortie JSON (http 400 « Failed to validate JSON ») : 8 à 11 appels par run                                                                                         | toujours présent : l'appel bascule sur Ollama |
+| Quand Godot, l'enregistrement et les LLM partagent la carte graphique, et en ×20 / ×60, les LLM tardent : 162 décisions sur 186 sont des secours d'OpenJev (run c254a3af) | toujours présent |
+| Ollama remplissait la mémoire (8 Go de cache par runner)                                                                                                                                     | corrigé : `LLAMA_ARG_CACHE_RAM: "512"` |
+| La simulation se figeait quand Kafka ne répondait plus                                                                                                                                       | corrigé : envoi limité à 5 s (`KAFKA_DELAI`), puis pause de 30 s |
+| Godot ou la page Villageois ouverts en retard ne recevaient plus la liste des habitants (`run.start` sorti de la mémoire de la passerelle) | corrigé : la passerelle garde `run.start` à part |
+| Godot : des habitants entraient dans les maisons par le mur (84 maisons sur 100 n'étaient pas construites) et d'autres disparaissaient au milieu de la rue en s'abritant | corrigé : allées et portes libres, points poussés hors des murs, marche jusqu'à la porte la plus proche |
+| Quelques domiciles du plan tombent dans un bâtiment (école, maison voisine)                                                                                                                  | contourné à l'affichage seulement (Godot) |
+| Des habitants marchaient dans l'eau (jusqu'à 40 cm, puis 20 cm)                                                                                                                              | corrigé : `REGLES_EAU=strict` à 5 cm ; mais les habitants sans escaliers renvoyés chez eux peuvent devenir victimes |
 
 ## 6. Ce qu'on ne peut pas conclure
 

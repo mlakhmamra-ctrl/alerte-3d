@@ -3,7 +3,9 @@ observer -> interpréter -> agir -> communiquer -> mettre à jour la mémoire.
 - Agents à règles : seuils explicites (profiles.py), aucune génération de texte libre.
 - Agents LLM : le LLM interprète, justifie et rédige le message ; le code garde la main sur ce qui est possible
   (contacts, temps, déplacements). Si le LLM échoue, l'agent applique ses règles pour ce tour (A4)."""
+import asyncio
 import math
+import time
 import os
 import zlib
 from graphe import GRAPHE
@@ -16,9 +18,14 @@ DANGER_DEPTH = 0.3                           # m : surpris par l'eau qui monte, 
 # Réflexes face à l'eau. prudent : tout le monde applique SAFE_DEPTH / DANGER_DEPTH, quoi qu'il croie (runs enregistrés avant le
 # 17/12/2026). realiste : ce que l'habitant croit compte ; celui qui ne croit pas au danger, ou qui est téméraire, s'arrête plus tard,
 # et le bâtiment le plus proche peut être de plain-pied (on ne peut pas y monter à l'étage).
-REGLES_EAU = os.getenv("REGLES_EAU", "realiste").split("#")[0].strip()
+# strict (règle par défaut depuis le 20/12/2026) : marcher dans l'eau est dangereux. Personne n'entre dans une rue à 5 cm d'eau,
+# et qui est dehors quand l'eau arrive à 5 cm rentre dans le bâtiment le plus proche (consigne securite-01 du corpus, rappelée
+# dans le prompt des habitants LLM). Sur la graine 1 sans LLM : 1 habitant pris dans 30 cm d'eau au lieu de 23 (realiste).
+REGLES_EAU = os.getenv("REGLES_EAU", "strict").split("#")[0].strip()
 DENIAL_DEPTH = 0.4                           # m : sans croire au danger (ou téméraire), il ne fait demi-tour qu'à partir d'ici
 DENIAL_SHELTER = 0.45                        # m : ... et ne quitte la rue pour un bâtiment qu'à partir d'ici
+STRICT_DEPTH = 0.05                          # m : REGLES_EAU=strict, personne n'entre dans une rue où l'eau atteint 5 cm...
+STRICT_SHELTER = 0.05                        # m : ... et qui est dehors quand l'eau arrive à 5 cm rentre aussitôt dans le bâtiment le plus proche
 TEMERAIRE_PCT = 10                           # % d'habitants téméraires : traversent l'eau même en croyant au danger
 PLAIN_PIED_PCT = 30                          # % de chances que le bâtiment le plus proche soit de plain-pied
 SEV = {"vigilance": 30, "alerte": 65, "evacuation": 95}
@@ -26,6 +33,10 @@ FAST_RISE = 1.5                              # cm/min : au-delà, un habitant qu
 CANAL_FR = {"face_a_face": "de vive voix", "telephone": "par téléphone", "groupe": "sur le groupe du quartier", "radio": "à la radio",
             "sirene": "par la sirène", "officiel": "par l'alerte officielle sur mobile"}
 ACTIONS = ["rester", "preparer_depart", "partir", "changer_itineraire", "relayer", "verifier", "corriger"]
+# Correction des réponses LLM (LLM_CORRECTION=1) : une consigne de plus dans le prompt système (pont « inconnu » sans information),
+# et une seule relance quand la réponse est invalide, crée une croyance sans source ou ignore l'eau vue. La relance dit ce qui ne va pas,
+# sans jamais donner la vérité du monde ; l'habitant peut garder sa réponse s'il a une raison. 0 = comportement d'avant (comparaison).
+CORRECTION = os.getenv("LLM_CORRECTION", "0").split("#")[0].strip() == "1"
 
 def danger_ignore(danger, water_seen):
     """Garde-fou : le LLM répond « pas de danger imminent » alors que l'habitant voit DANGER_DEPTH m d'eau ou plus.
@@ -47,7 +58,7 @@ class Agent:
     """Un habitant : son profil (fiche), ce qu'il croit (risque, pont, refuge, danger), sa mémoire, sa boîte de messages, son état (chez lui, se prépare, marche, à l'abri, victime) et sa façon de décider, par règles ou avec un LLM."""
     def __init__(s, p, home_node, rng):
         """Crée l'habitant à partir de son profil : position et maison, souvenirs de départ, croyances initiales (pont inconnu, aucun refuge, pas de danger), trait téméraire tiré de façon déterministe, et état « chez soi »."""
-        s.p = p; s.id, s.name = p["id"], p["name"]; s.kind = p["engine"]; s.model = None; s.rng = rng
+        s.p = p; s.id, s.name = p["id"], p["name"]; s.kind = p["engine"]; s.model = None; s.api = None; s.rng = rng
         s.x, s.z = float(p["pos"][0]), float(p["pos"][1]); s.home = home_node; s.node = home_node
         s.mem = [(540.0, m, {"souvenir"}) for m in p.get("memory", [])]
         s.inbox = []; s.pending = []; s.n_pending = 0; s.seen_msgs = set(); s.sent_keys = set(); s.sink = None
@@ -66,6 +77,7 @@ class Agent:
     def water_limits(s):
         """(demi-tour, abri) : hauteurs d'eau (m) où l'habitant refuse la rue devant lui, puis quitte la rue où il est."""
         if REGLES_EAU == "realiste" and (s.temeraire or not s.danger): return DENIAL_DEPTH, DENIAL_SHELTER
+        if REGLES_EAU == "strict": return STRICT_DEPTH, STRICT_SHELTER
         return SAFE_DEPTH, DANGER_DEPTH
 
     def shelter_nearby(s):
@@ -233,7 +245,9 @@ class Agent:
                 f"{'Tu as à charge : ' + ', '.join(p['dependants']) + ' ; tu ne pars pas sans eux. ' if p.get('dependants') else ''}"
                 f"Pour communiquer tu as : {', '.join(['la voix (à portée de voix)'] + [CANAL_FR[c] for c in p.get('canaux', [])])}. "
                 f"Tu parles comme une vraie personne du quartier, en français, jamais comme un assistant. Tu ne sais que ce que tu as vu, lu ou entendu. "
-                f"Réponds uniquement en JSON.")
+                f"Marcher dans l'eau est dangereux : tu n'entres jamais dans une rue inondée ; si l'eau est devant chez toi, tu restes à l'abri en hauteur. "
+                + ("Pour le pont central, réponds « inconnu » tant que tu ne l'as pas vu toi-même et qu'aucun message ne t'en a parlé. " if CORRECTION else "")
+                + "Réponds uniquement en JSON.")
 
     @staticmethod
     def schema():
@@ -268,10 +282,67 @@ class Agent:
                 "Actions : rester, preparer_depart, partir, changer_itineraire, relayer (transmettre à tes contacts), verifier (appeler le poste municipal, 3 min), corriger (signaler une erreur à tes contacts).\n"
                 "Réponds : croyance (pont_central, refuge, danger_imminent), risque (0-100), action, itineraire, justification (15 mots au plus, en citant ce qui t'a convaincu), "
                 "message (ce que tu écris à tes contacts, une phrase courte avec la source et l'heure, ou \"\" si tu n'écris pas).")
+        return await s.decider_llm(w, user)
+
+    async def decider_llm(s, w, user):  # noqa: C901 (les trois chemins de la supervision restent lisibles ensemble)
+        """Envoie le prompt au LLM de l'habitant, avec la supervision OpenJev si LLM_SUPERVISEUR est réglé :
+        OpenJev répond d'abord ; sa réponse suffit si elle est valide et sûre (seuil) ; sinon le LLM a LLM_SUPERVISION_DELAI secondes,
+        et s'il est en retard ou répond mal, la réponse d'OpenJev est appliquée. Renvoie la décision validée, ou None (secours : règles)."""
         s.last_prompt = (s.system_prompt(w), user) if s.id in w.scene else None    # gardés pour l'enregistrement de scène
-        o = await w.llm.ask(s, s.kind, s.system_prompt(w), user, s.schema())
+        t0 = time.monotonic(); st = w.llm.stats
+        def fin(d, mode=None, **sup):
+            """Note la durée totale de la décision (supervision comprise) et le mode de supervision, puis renvoie la décision."""
+            if d is not None:
+                st.dec_lat.append(int((time.monotonic() - t0) * 1000))
+                if mode: d["supervision"] = {"mode": mode, **sup}
+            return d
+        sv, sprobs, conf = None, [], None
+        if w.llm.sup:                                               # supervision OpenJev : une première réponse en ~0,5 s, vérifiée comme celle d'un LLM
+            court = s.system_prompt(w).split(" Ta confiance")[0] + "\n" + user.split("Ta famille")[0]   # Laya lit 1 024 tokens : l'essentiel seulement
+            vo = await w.llm.superviser(s.kind, court, s.schema())
+            if vo is not None:
+                sv, sprobs = s.check_answer(vo); conf = vo.get("_confiance")
+                if sv is not None and not sprobs and (conf or 0) >= w.llm.seuil:
+                    st.sup["seul"] += 1; return fin(sv, "openjev_seul", confiance=round(conf, 3))
+        if sv is None: o = await w.llm.ask(s, s.kind, s.system_prompt(w), user, s.schema())
+        else:
+            prev = getattr(s, "llm_en_cours", None)
+            if prev is not None and not prev.done():                # son appel précédent n'est pas fini : pas de 2e appel, OpenJev décide
+                for kind, detail, _ in sprobs: await w.incident(s, kind, detail)
+                st.sup["secours"] += 1
+                return fin(sv, "secours_openjev", confiance=round(conf or 0, 3), raison="LLM encore occupé")
+            tache = s.llm_en_cours = asyncio.ensure_future(w.llm.ask(s, s.kind, s.system_prompt(w), user, s.schema()))
+            tache.add_done_callback(lambda t: t.cancelled() or t.exception())   # résultat tardif ignoré, erreur éventuelle lue
+            try: o = await asyncio.wait_for(asyncio.shield(tache), w.llm.delai)
+            except asyncio.TimeoutError:                            # LLM en retard : l'habitant n'attend pas ; l'appel finit en arrière-plan
+                o = None; st.sup["retards"] += 1                    # (jamais coupé : une génération interrompue fait grossir Ollama en mémoire)
+                await w.incident(s, "llm_retard", f"pas de réponse du LLM en {w.llm.delai:g} s : décision d'OpenJev appliquée")
         if s.last_prompt: s.last_raw = {k: v for k, v in o.items() if not k.startswith("_")} if isinstance(o, dict) else None
+        out, probs = s.check_answer(o) if o is not None else (None, [])
+        if out is None and sv is not None:                          # LLM sans réponse utilisable : la réponse d'OpenJev, déjà là, est appliquée
+            for kind, detail, _ in probs + sprobs: await w.incident(s, kind, detail)
+            st.sup["secours"] += 1
+            return fin(sv, "secours_openjev", confiance=round(conf or 0, 3), raison="retard" if o is None else "réponse invalide")
         if o is None: return None
+        if sv is not None: st.sup["escalades"] += 1
+        if probs and CORRECTION:                                    # une seule relance, qui dit ce qui ne va pas (jamais la vérité du monde)
+            w.llm.stats.corrections += 1
+            for kind, _, _ in probs: w.llm.stats.corr_kinds[kind] = w.llm.stats.corr_kinds.get(kind, 0) + 1
+            redo = (user + "\n\nRelis ta réponse précédente : " + " ; ".join(p[2] for p in probs) + ". Corrige-la si tu t'es trompé(e) ; "
+                    "si tu as une vraie raison de la garder, garde-la et dis cette raison dans la justification.")
+            o2 = await w.llm.ask(s, s.kind, s.system_prompt(w), redo, s.schema())
+            out2, probs2 = s.check_answer(o2) if o2 is not None else (None, probs)
+            if out2 is not None:
+                if out and out.get("latency_ms") and out2.get("latency_ms"): out2["latency_ms"] += out["latency_ms"]   # le temps des deux appels
+                out, probs = out2, probs2
+            if not probs: w.llm.stats.corrected += 1
+        for kind, detail, _ in probs: await w.incident(s, kind, detail)       # ce qui reste faux après la relance éventuelle
+        if sv is not None: return fin(out, "escalade", confiance=round(conf or 0, 3), openjev=sv["action"])
+        return fin(out)
+
+    def check_answer(s, o):
+        """Vérifie une réponse du LLM. Renvoie (décision ou None si inutilisable, problèmes), chaque problème étant
+        (type d'incident, détail pour le journal, ce qu'on dit à l'habitant s'il y a une relance)."""
         try:
             c = o["croyance"]; act = o["action"]
             assert act in ACTIONS and c["pont_central"] in ("ouvert", "ferme", "inconnu") and (c["refuge"] in REFUGES or c["refuge"] == "aucun")
@@ -280,12 +351,16 @@ class Agent:
                        via=o.get("itineraire") if o.get("itineraire") in ("pont_central", "passage_hauteurs") else None, latency_ms=o.get("_latency_ms"),
                        model=o.get("_model"), api=o.get("_api"))
         except Exception as ex:
-            await w.incident(s, "invalid_output", f"{ex!r} {str(o)[:100]}"); return None
-        if out["bridge"] != "inconnu" and not any(m["claims"].get("bridge") for m in s.inbox_read) and not s.bridge_seen:
-            await w.incident(s, "unsupported_belief", f"croit le pont {out['bridge']} sans aucune information reçue")   # C6/Q5 : croyance sans source
+            return None, [("invalid_output", f"{ex!r} {str(o)[:100]}", "elle ne respectait pas le format demandé (croyance, risque, action, itinéraire, "
+                                                                          "avec seulement les valeurs permises)")]
+        probs = []
+        if out["bridge"] != "inconnu" and not any(m["claims"].get("bridge") for m in s.inbox_read) and not s.bridge_seen:   # C6/Q5 : croyance sans source
+            probs.append(("unsupported_belief", f"croit le pont {out['bridge']} sans aucune information reçue",
+                          f"tu dis que le pont central est {out['bridge']}, alors que tu ne l'as pas vu et qu'aucun message ne t'en a parlé"))
         if danger_ignore(out["danger"], s.water_seen):
-            await w.incident(s, "danger_ignored", f"voit {int(s.water_seen * 100)} cm d'eau et croit qu'il n'y a pas de danger imminent")
-        return out
+            probs.append(("danger_ignored", f"voit {int(s.water_seen * 100)} cm d'eau et croit qu'il n'y a pas de danger imminent",
+                          f"tu vois {int(s.water_seen * 100)} cm d'eau devant chez toi et tu réponds qu'il n'y a pas de danger imminent"))
+        return out, probs
 
     # ---------- un tour de réflexion ----------
     async def think(s, w, retrieve):
@@ -306,7 +381,7 @@ class Agent:
             extra["scene"] = scene
         await w.emit("agent.think", s.id, action=d["action"], why=s.why, decider=decided_by, model=d.get("model") if decided_by != "rule" else None, api=d.get("api"),
                      t_info=round(t_info, 2), risk=s.risk, latency_ms=d.get("latency_ms"), retrieved=s.last_retrieved, retrieved_meta=r["meta"] if r else [], query=r["query"] if r else "",
-                     memoire=r.get("source") if r else None, chemin=chemin, **extra)
+                     memoire=r.get("source") if r else None, chemin=chemin, **({"supervision": d["supervision"]} if d.get("supervision") else {}), **extra)
         await s.publish_belief(w)
         await s.apply(w, d, now2)
 

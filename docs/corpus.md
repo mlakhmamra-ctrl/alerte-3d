@@ -7,7 +7,7 @@ Rive-Claire est un quartier **inventé**. Tout ce qui suit est fictif : lieux, h
 est le monde que connaissent les habitants : les agents LLM le consultent par le RAG (nœud `se_souvenir` du graphe),
 dans PostgreSQL (`memoire.document`, recherche plein texte et pgvector) ou en mémoire (`sim/rag.py`).
 
-- **28 documents** (24 pour le plan de la fiche, 4 de plus pour le monde étendu, réglage `MONDE=etendu` par défaut) ;
+- **29 documents** (25 pour le plan de la fiche, 4 de plus pour le monde étendu, réglage `MONDE=etendu` par défaut) ;
 - **2 documents volontairement faux ou périmés** (`fiable = non`) : un bon agent vérifie la source et la date ;
 - le champ `sujet` sert seulement à évaluer la recherche (`sim/eval_rag.py`), jamais à filtrer.
 
@@ -32,6 +32,7 @@ dans PostgreSQL (`memoire.document`, recherche plein texte et pgvector) ou en m�
 | `alerte-03` | general | verification | 2025 | mairie | oui | Pour vérifier une information : appeler le poste municipal ou regarder soi-même depuis la place. Ne relayez pas un message sans source. |
 | `crue-01` | quais | souvenir | 2019 | retour d'expérience | oui | Crue de 2019 : l'eau a atteint 40 cm rue des Quais en moins d'une heure. Les habitants partis tôt sont arrivés sans difficulté ; ceux partis après l'alerte ont marché dans l'eau. |
 | `crue-02` | quais | souvenir | 2019 | retour d'expérience | oui | En 2019, plusieurs habitants ont attendu de voir partir leurs voisins avant de bouger. Le retard moyen au départ a été de vingt minutes. |
+| `securite-01` | general | securite | 2025 | mairie | oui | Consigne de sécurité : ne jamais marcher ni rouler dans une rue inondée, même peu profonde. 15 cm d'eau qui court suffisent à faire tomber un adulte, et l'on ne voit ni les trous ni les plaques d'égout ouvertes. Si l'eau est déjà dans la rue : ne pas sortir, monter à l'étage ou rejoindre le bâtiment le plus proche, et attendre. |
 | `crue-03` | general | souvenir | 2019 | journal local | oui | Au-delà de 50 cm d'eau, on ne marche plus en sécurité dans la rue : le courant fait perdre l'équilibre. Entre 20 et 50 cm, on avance très lentement. |
 | `meteo-01` | general | meteo | 2026 | service météo | oui | Bulletin météo du matin : fortes pluies en amont pendant la nuit, la rivière va monter dans la matinée. Vigilance crue pour Rive-Claire. |
 | `meteo-02` | general | meteo | 2026 | service météo | oui | Prévision : pic de crue attendu vers 10 h. L'ampleur dépend des pluies en amont ; un débordement sur les Quais est possible dès 9 h 10. |

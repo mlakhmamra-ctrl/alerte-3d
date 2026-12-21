@@ -13,6 +13,8 @@ l'horloge simulée, avec les indicateurs (même code que la passerelle). Rien n'
     --fin     : arrête le rejeu à cette heure (09:15 par exemple)
     --avance  : avec --film, passe en vitesse x30 jusqu'à cette heure (le temps de lecture des explications ne change pas)
     --lecture : avec --film, multiplie le temps de lecture des explications (3 = trois fois plus long)
+    --plan    : avec --film, plan de caméra JSON (heures du film en secondes : cadrage, habitant suivi, vue par ses yeux, panneaux)
+    --taille  : avec --film, taille de l'image (1920x1080 par exemple)
     --film    : enregistre la scène dans ce fichier .avi (Godot Movie Maker), puis ferme Godot à la fin. Godot calcule les images
                 moins vite que le temps réel : ici c'est donc chaque image qui fait avancer le rejeu, pas l'horloge du PC.
 Dans Godot : Espace = pause, + / - = vitesse, R = recommencer. Les autres commandes sont ignorées : le run est déjà écrit."""
@@ -176,7 +178,9 @@ async def main():
     ap = argparse.ArgumentParser(description="Rejoue un run enregistré dans la scène 3D.")
     ap.add_argument("run"); ap.add_argument("--vitesse", type=float, default=10); ap.add_argument("--pauses", default="")
     ap.add_argument("--suivre"); ap.add_argument("--tests"); ap.add_argument("--explications"); ap.add_argument("--fin"); ap.add_argument("--godot"); ap.add_argument("--select"); ap.add_argument("--film"); ap.add_argument("--avance"); ap.add_argument("--lecture", type=float, default=1.0)
+    ap.add_argument("--plan"); ap.add_argument("--taille")
     a = ap.parse_args()
+    if (a.plan or a.taille) and not a.film: ap.error("--plan et --taille demandent aussi --film")
     if not .5 <= a.vitesse <= 60: ap.error("--vitesse doit être entre 0.5 et 60")
     if a.film and not a.godot: ap.error("--film demande aussi --godot")
     if a.avance and not a.film: ap.error("--avance demande aussi --film")
@@ -200,8 +204,8 @@ async def main():
         print("prêt : ws://127.0.0.1:8765", flush=True)
         if not a.godot: await asyncio.Future()
         cmd = [a.godot, "--path", os.path.join(RACINE, "godot")]
-        if a.film: cmd += ["--write-movie", os.path.abspath(a.film), "--fixed-fps", str(IMAGES_S)]
-        options = ([f"--select={a.select}"] if a.select else []) + ([f"--suivre={a.suivre}"] if a.suivre else []) + (["--film=1"] if a.film else [])
+        if a.film: cmd += ["--write-movie", os.path.abspath(a.film), "--fixed-fps", str(IMAGES_S)] + (["--resolution", a.taille] if a.taille else [])
+        options = ([f"--select={a.select}"] if a.select else []) + ([f"--suivre={a.suivre}"] if a.suivre else []) + (["--film=1"] if a.film else []) + ([f"--plan={os.path.abspath(a.plan)}"] if a.plan else [])
         if options: cmd += ["--", *options]
         jeu = lancer(cmd)
         try:
