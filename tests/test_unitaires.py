@@ -340,3 +340,14 @@ def test_test_apparie_exact():
     assert etude.test_apparie([3, 4, 5], [3, 4, 5]) == 1.0
     assert etude.test_apparie([0, 0], [1, -1]) == 1.0
     assert 0.05 < etude.test_apparie([0, 0, 0, 0, 0], [1, 2, -1, 3, 1]) < 1
+
+
+def test_ic95_et_holm():
+    """Intervalle de Student à 95 % (cas calculable à la main) et correction de Holm (exemple classique, ordre d'origine gardé)."""
+    spec = importlib.util.spec_from_file_location("etude", os.path.join(RACINE, "tools", "etude_parametres.py"))
+    etude = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(etude)
+    assert etude.ic95([1, 3]) == "+2.00 [-10.71 ; +14.71]"            # moyenne 2, écart-type √2, t(1) = 12,706 : 12,706 × √2 / √2
+    assert etude.ic95([5, 5, 5]) == "+5.00 [+5.00 ; +5.00]"
+    corr = [round(c, 3) for _, c in etude.holm([0.01, 0.04, 0.03, 0.005])]
+    assert corr == [0.03, 0.06, 0.06, 0.02]

@@ -126,19 +126,19 @@ La recherche montre que la stabilité d'un piéton dépend de la hauteur **et** 
 ## 6. Règles ou LLM : comparaison contrôlée
 
 10 graines appariées : pour chaque graine, la même population et la même situation (crue lente, alerte 09:10, rumeur
-09:03, règle de l'eau `strict`), avec 20 habitants qui pensent avec `qwen2.5` (7b ou 0.5b, Ollama local) ou suivent leurs
-règles. `python tools/etude_parametres.py controle run`.
+09:03, règle de l'eau `strict`). 20 habitants pensent avec `qwen2.5` (7b ou 0.5b, Ollama local) ou suivent leurs
+règles, celles de leur profil ou des règles plus réactives. `python tools/etude_parametres.py controle run`.
 
-| mesure (moyenne par run) | règles | LLM | p |
+| bras (les 20 habitants) | au refuge (/100) | départ des 20 (min après 09:00) | les 80 autres au refuge |
 |---|---|---|---|
-| au refuge (/100) | 8,9 | **42,4** | 0,002 (10 graines sur 10) |
-| départ moyen des 20 habitants concernés (min après 09:00) | 16,2 | **9,2** | 0,002 |
-| au refuge, parmi les 80 habitants toujours en règles | 6,8 | **27,2** | 0,002 |
-| victimes parmi les 20 habitants concernés | 1,0 | **0,2** | 0,008 |
-| contexte commun moyen | 0,19 | 0,20 | 0,20 (pas d'effet) |
+| règles du profil | 8,9 | 16,2 | 6,8 |
+| règles, seuil de risque à 20 | **42,5** | 7,4 | 23,1 |
+| LLM | **42,4** | 9,2 | 27,2 |
 
-Le LLM fait partir 7 minutes plus tôt, et l'effet gagne les voisins qui n'ont jamais de LLM. Détail et lecture :
-[rapport technique, section 6.9](rapport_technique.md#69-règles-ou-llm--la-comparaison-contrôlée-21-décembre-2026).
+- LLM contre règles du profil : +33,5 au refuge [IC 95 % : +28,8 ; +38,3], 10 graines sur 10, p Holm = 0,029.
+- LLM contre règles à seuil bas : −0,1 [−4,8 ; +4,6], p = 1. **L'avantage du LLM vient de sa vitesse de décision** : un seuil bien réglé fait aussi bien.
+
+Détail, effet sur les voisins et lecture : [rapport technique, section 6.9](rapport_technique.md#69-règles-ou-llm--la-comparaison-contrôlée-21-décembre-2026).
 
 ## Synthèse
 
@@ -146,7 +146,7 @@ Le LLM fait partir 7 minutes plus tôt, et l'effet gagne les voisins qui n'ont j
 2. **Le plan B (rester à l'étage) protège la majorité**, mais pas les personnes qui ne peuvent pas monter : ce sont les victimes dans 100 % des cas.
 3. **Les dégâts matériels sont fixés par la crue**, pas par le comportement.
 4. **L'information compte surtout pour la cohérence collective** (contexte commun), moins pour le bilan humain dans ces scénarios.
-5. **Le LLM change le bilan par la vitesse de décision** : 20 habitants LLM font passer le quartier de 9 à 42 arrivées au refuge sur 100, en partant plus tôt (section 6).
+5. **Le LLM change le bilan par la vitesse de décision** : 20 habitants LLM font passer le quartier de 9 à 42 arrivées au refuge sur 100, en partant plus tôt ; des règles à seuil bas font aussi bien (section 6).
 
 ## Limites
 
