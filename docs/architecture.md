@@ -266,7 +266,7 @@ Les étapes restent notre code.
 | 7c5ce863 (eau `realiste`) | 322 / 278 / 8 | 29 / 170 / 123 | 11,6 s, 20,5 s | 19,4 s, 50 s |
 | 7721db0c (eau `strict` 10/20 cm) | 354 appels | 18 / 112 / 224 | 13,4 s, 21,1 s | 34,6 s, 99 s |
 | e817faf9 (eau `strict` 5 cm) | 402 / 317 / 11 | 27 / 162 / 213 | 11,7 s, 21,0 s | 28,3 s |
-| c254a3af (vidéo du rendu, ×20 puis ×60, GPU partagé avec Godot et l'enregistrement) | 186 / 24 / 0 | 18 / 5 / 162 | 24,8 s, 43,8 s | 52,3 s, 105 s |
+| 06b9d9b6 (vidéo du rendu, ×20 puis ×60, GPU partagé avec Godot et l'enregistrement) | 185 / 22 / 18 | 18 / 7 / 160 | 25,4 s, 51,3 s | 30,8 s, 78 s |
 
 - Une réponse de Laya (le modèle d'OpenJev) prend **496 ms** en médiane (run 7721db0c). Avec la supervision, le p95 d'une décision
   reste près du délai de 20 s, au lieu de 50 à 99 s.
@@ -521,7 +521,7 @@ et le rejeu donne la même scène.
   cas ; le reste passe par le LLM ou par le secours.
 - **Groq sert peu** : il refuse souvent la sortie JSON (http 400 « Failed to validate JSON ») et l'appel bascule sur Ollama.
 - **Les LLM ralentissent quand le GPU est partagé** avec le rendu 3D et l'enregistrement, et en accéléré (×20, ×60) :
-  sur le run de la vidéo (c254a3af), la plupart des décisions sont des secours d'OpenJev (162 sur 186).
+  sur le run de la vidéo (06b9d9b6), la plupart des décisions sont des secours d'OpenJev (160 sur 185).
 - **La règle stricte a un coût** : les habitants qui ne montent pas d'escaliers, renvoyés chez eux à 5 cm, peuvent devenir victimes.
 - **Certains domiciles du plan tombent dans un bâtiment** (école, maison voisine). Godot les pousse dehors à l'affichage
   (`world_builder.gd`, `push_out`) ; la simulation, elle, n'est pas corrigée.

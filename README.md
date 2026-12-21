@@ -1,7 +1,7 @@
 # ALERTE 3D : décision collective pendant une crue
 
-> **Vidéo du scénario (4 min 47) : https://youtu.be/2LmI-teAjS8**
-> _Filmée pendant un run réel, pas un rejeu (run a290f4e7, enregistré dans [data/runs/](data/runs/) et rejouable sans LLM) : 100 habitants dont 20 agents LLM (qwen2.5:7b / 0.5b, en local), mode asynchrone ; passages accélérés indiqués à l'écran (×4, ×40)._
+> **Vidéo du scénario (4 min 43) : https://youtu.be/mCdYZzUxyM4**
+> _Filmée pendant un run réel, pas un rejeu, en une seule prise (run 06b9d9b6, enregistré dans [data/runs/](data/runs/) et rejouable sans LLM) : 100 habitants dont 56 agents LLM (Ollama en local : qwen2.5:7b / 0.5b ; Groq : gpt-oss-120b, qwen3), supervisés par OpenJev (Laya), mode asynchrone ; accélération indiquée à l'écran (×1, ×20, ×60). Voix off décrivant ce qui est à l'écran._
 
 **Auteurs : Manal LAKHMAMRA et Fatima Ezzahra AIT BOUCHOAR**
 
@@ -30,7 +30,7 @@ Projet « Mondes Vivants » (5A IABD, thématique ESSAIM). Pendant une crue, les
 | **Décision des agents**   | graphe LangGraph : observer → se souvenir (RAG) → décider (LLM) → valider → agir, avec repli sur les règles                                                                              |
 | **Mémoire et RAG**        | PostgreSQL + pgvector pendant le run : souvenirs, messages, tableau commun du quartier, corpus                                                                                                 |
 | **Quartier**               | plan de la fiche au centre, quartiers Ouest et Est, 5 refuges (99 places) ; crue lente, rapide ou éclair                                                                                      |
-| **Runs**                   | 5 runs versionnés dans `data/runs/`, dont 4 avec de vrais LLM (dont les runs des deux vidéos, a290f4e7 et c254a3af). En local : 257 runs, dont 97 avec des décisions de vrais LLM (relevé du 30 novembre 2026, non versionnés car trop lourds) |
+| **Runs**                   | 5 runs versionnés dans `data/runs/`, dont 4 avec de vrais LLM (dont les runs des deux vidéos, a290f4e7 et 06b9d9b6). En local : 257 runs, dont 97 avec des décisions de vrais LLM (relevé du 30 novembre 2026, non versionnés car trop lourds) |
 | **Étude des paramètres** | 105 runs à règles (21 configurations × 5 graines) : [docs/analyse_parametres.md](docs/analyse_parametres.md)                                                                                 |
 
 ## Prérequis
@@ -122,8 +122,8 @@ Chaque run est enregistré en entier dans `data/runs/<run_id>.jsonl`. Cinq runs 
 
 | fichier                             | contenu                                                                                                                   |
 | ----------------------------------- | ------------------------------------------------------------------------------------------------------------------------- |
-| `c254a3af.jsonl`                  | run de la vidéo du rendu : 100 habitants, dont 56 LLM (Ollama + Groq) supervisés par OpenJev, mode async, règle de l'eau `strict` |
-| `a290f4e7.jsonl`                  | run de la première vidéo : 100 habitants, dont 20 LLM (`qwen2.5` 7b / 0.5b), mode async |
+| `06b9d9b6.jsonl`                  | run de la vidéo du rendu : 100 habitants, dont 56 LLM (Ollama + Groq) supervisés par OpenJev, mode async, règle de l'eau `strict` |
+| `a290f4e7.jsonl`                  | run de la première vidéo (ancienne version) : 100 habitants, dont 20 LLM (`qwen2.5` 7b / 0.5b), mode async |
 | `scene_rumeur_100.jsonl`          | 100 habitants, dont 20 avec `qwen2.5:7b`, mode sync ([docs/scenes/scene_rumeur_100.md](docs/scenes/scene_rumeur_100.md)) |
 | `scene_rumeur.jsonl`              | 30 habitants, dont 2 avec `qwen2.5:7b`, mode sync ([docs/scenes/scene_rumeur.md](docs/scenes/scene_rumeur.md))           |
 | `exemple_regles_pont_ferme.jsonl` | 12 habitants, 100 % règles (sert aux démos PostgreSQL et aux tests)                                                     |

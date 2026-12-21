@@ -405,15 +405,15 @@ Runs à 100 habitants, dont 56 LLM (Ollama + Groq), supervisés par OpenJev :
 | 7c5ce863 | `realiste` | 29 / 170 / 123 | 11,6 s, 20,5 s | 60 / 39 / 1 |
 | 7721db0c | `strict` 10/20 cm | 18 / 112 / 224 | 13,4 s, 21,1 s | 22 / 76 / 0 |
 | e817faf9 | `strict` 5 cm | 27 / 162 / 213 | 11,7 s, 21,0 s | 22 / 76 / 1 |
-| c254a3af (vidéo du rendu) | `strict` 5 cm | 18 / 5 / 162 | 24,8 s, 43,8 s | 20 / 79 / 1 |
+| 06b9d9b6 (vidéo du rendu) | `strict` 5 cm | 18 / 7 / 160 | 25,4 s, 51,3 s | 22 / 77 / 1 |
 
 - Avec la supervision, une décision arrive presque toujours avant le délai de 20 s ; le LLM seul met 19 à 35 s en moyenne
   (p95 de 50 à 99 s).
 - OpenJev doute souvent (18 à 35 % sur l'action choisie) : il décide seul dans 5 à 8 % des cas.
 - La règle stricte vide les rues : moins d'habitants atteignent un refuge (22 au lieu de 60), presque tous les autres
   s'abritent dans le bâtiment le plus proche. La victime du run e817faf9 (A99) ne pouvait pas monter d'escaliers.
-- Le run c254a3af est celui de la vidéo : Godot, l'enregistrement et les LLM partageaient la carte graphique, et le run
-  passait en ×20 puis ×60. Les LLM ont donc presque toujours tardé : 162 décisions sur 186 sont des secours d'OpenJev.
+- Le run 06b9d9b6 est celui de la vidéo : Godot, l'enregistrement et les LLM partageaient la carte graphique, et le run
+  passait en ×20 puis ×60. Les LLM ont donc presque toujours tardé : 160 décisions sur 185 sont des secours d'OpenJev.
 - Ces chiffres viennent d'un seul run par réglage : ils décrivent, ils ne prouvent pas.
 
 ## 7. Visualisation
@@ -556,7 +556,7 @@ fait, et ce qui reste. Le détail chiffré est dans [bilan_problemes.md](bilan_p
 - **Énergie** non mesurée ; **latence de Kafka** non mesurée.
 - **OpenJev doute souvent.** Sa confiance sur l'action choisie est de 18 à 35 % : il ne décide seul que dans 5 à 8 % des cas.
 - **Groq sert peu.** Il refuse souvent la sortie JSON (http 400 « Failed to validate JSON ») ; l'appel bascule sur Ollama.
-- **Les LLM ralentissent quand la carte graphique est partagée** avec Godot et l'enregistrement, et en accéléré (×20, ×60) : sur le run de la vidéo, 162 décisions sur 186 sont des secours d'OpenJev.
+- **Les LLM ralentissent quand la carte graphique est partagée** avec Godot et l'enregistrement, et en accéléré (×20, ×60) : sur le run de la vidéo, 160 décisions sur 185 sont des secours d'OpenJev.
 - **La règle stricte a un coût.** Les habitants qui ne montent pas d'escaliers, renvoyés chez eux dès 5 cm, peuvent devenir victimes.
 - **Domiciles dans un bâtiment.** Quelques domiciles du plan tombent dans l'école ou une maison voisine. Godot corrige l'affichage ; la simulation, non.
 - **Mesures de la supervision sur un seul run** par réglage.
