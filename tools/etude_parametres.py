@@ -241,6 +241,15 @@ def presque():
 CONTROLE = {**REF, "CRUE": "lente", "UPDATE_AT": "09:10", "RUMOR_AT": "09:03", "REGLES_EAU": "strict"}   # 6. règles / LLM contrôlé
 CONTROLE_SEEDS = 10
 CONTROLE_OUT = "data/etude_controle"
+# contrôle de la comparaison : les 20 mêmes habitants restent en règles, mais des règles plus réactives (dose croissante)
+REGLES_RAPIDES = {"regles_sans_confirmation": {"needs_conf": 0, "local_obs": False},
+                  "regles_rapides": {"needs_conf": 0, "local_obs": False, "threshold": 20},
+                  "regles_immediates": {"needs_conf": 0, "local_obs": False, "threshold": 0}}
+
+def extra_ids(cfg, k=16):
+    """Les k habitants générés qui ont un LLM dans le bras « LLM » (même calcul que profiles.extra_llm_ids : répartis régulièrement)."""
+    gen = int(cfg["N_AGENTS"]) - 12
+    return [f"A{12 + int(i * gen / min(k, gen)) + 1:02d}" for i in range(min(k, gen))]
 
 def lire_controle(dossier):
     """Les runs d'un bras de l'étude contrôlée : graine -> indicateurs, victimes, devenir et départ de chaque habitant,
@@ -268,13 +277,37 @@ def test_apparie(a, b):
     if n == 0 or not any(d): return 1.0
     return sum(abs(sum(v if (m >> i) & 1 else -v for i, v in enumerate(d))) >= obs - 1e-9 for m in range(2 ** n)) / 2 ** n
 
+T975 = {1: 12.706, 2: 4.303, 3: 3.182, 4: 2.776, 5: 2.571, 6: 2.447, 7: 2.365, 8: 2.306, 9: 2.262, 10: 2.228, 11: 2.201, 12: 2.179,
+        13: 2.160, 14: 2.145, 15: 2.131, 16: 2.120, 17: 2.110, 18: 2.101, 19: 2.093, 20: 2.086}   # quantile 97,5 % de Student, par degré de liberté
+
+def ic95(d):
+    """« +m [bas ; haut] » : moyenne des écarts appariés et son intervalle de confiance à 95 % (loi de Student, n − 1 degrés de liberté)."""
+    m = statistics.mean(d)
+    if len(d) < 2: return f"{m:+.2f}"
+    h = T975.get(len(d) - 1, 1.96) * statistics.stdev(d) / len(d) ** .5
+    return f"{m:+.2f} [{m - h:+.2f} ; {m + h:+.2f}]"
+
+def holm(ps):
+    """Correction de Holm-Bonferroni : [(p, p corrigé)] dans l'ordre reçu ; contrôle le risque de déclarer à tort au moins un effet."""
+    ordre = sorted(range(len(ps)), key=lambda i: ps[i]); corr = [0.0] * len(ps); mx = 0.0
+    for rang, i in enumerate(ordre):
+        mx = max(mx, min(1.0, (len(ps) - rang) * ps[i])); corr[i] = mx
+    return list(zip(ps, corr))
+
 def controle():
     """Comparaison contrôlée règles / LLM : mêmes graines (1 à 10), même scénario, même population. Les 20 mêmes habitants
     (A04, A05, A06, A11 et 16 voisins) pensent avec un LLM (Ollama local, qwen2.5 7b / 0.5b, sans supervision) ou suivent
     leurs règles ; les 80 autres suivent toujours leurs règles. Seul le « cerveau » des 20 change. Environ 10 min par run LLM sur GPU."""
-    commun = ["-e", "KAFKA=", "-e", "TIME_SCALE=0", "-e", "MODE=sync", "-e", "MEMOIRE=ram", "-e", "VILLAGEOIS_FILE=/nonexistent", "-e", "SEED=1",
+    commun = ["-e", "KAFKA=", "-e", "TIME_SCALE=0", "-e", "MODE=sync", "-e", "MEMOIRE=ram", "-e", "SEED=1",
               "-e", "LLM_BACKENDS=local", "-e", "LLM_SUPERVISEUR=", "-e", "LLM_REPARTITION=", "-e", "NARRATEUR=0", "-e", "LLM_PARALLEL=3"] + [x for k, v in CONTROLE.items() for x in ("-e", f"{k}={v}")]
-    bras = {"regles": ["-e", "LLM_AGENTS=none", "-e", "LLM_EXTRA=0"], "llm": ["-e", "LLM_AGENTS=A04,A05,A06,A11", "-e", "LLM_EXTRA=16"]}
+    regles = ["-e", "LLM_AGENTS=none", "-e", "LLM_EXTRA=0"]
+    sans = ["-e", "VILLAGEOIS_FILE=/nonexistent"]
+    bras = {"regles": [*regles, *sans], "llm": ["-e", "LLM_AGENTS=A04,A05,A06,A11", "-e", "LLM_EXTRA=16", *sans]}
+    cible_ids = ["A04", "A05", "A06", "A11", *extra_ids(CONTROLE)]
+    for nom, profil in REGLES_RAPIDES.items():                   # contrôle : les 20 mêmes habitants, en règles plus réactives
+        os.makedirs(CONTROLE_OUT, exist_ok=True)
+        with open(f"{CONTROLE_OUT}/{nom}.json", "w", encoding="utf-8") as f: json.dump({"profiles": {x: profil for x in cible_ids}}, f)
+        bras[nom] = [*regles, "-e", f"VILLAGEOIS_FILE=/{CONTROLE_OUT}/{nom}.json"]
     if len(sys.argv) > 2 and sys.argv[2] == "run":
         for nom, env in bras.items():
             fait = lire_controle(f"{CONTROLE_OUT}/{nom}")
@@ -287,35 +320,35 @@ def controle():
     seeds = sorted(set(R) & set(L))
     if not seeds: print("aucune graine jouée dans les deux bras"); return
     cible = sorted(set().union(*(L[s]["llm"] for s in seeds)), key=lambda x: int(x[1:]))
+    foyer = {s: {m for ms in L[s]["familles"].values() if set(ms) & L[s]["llm"] for m in ms} - L[s]["llm"] for s in seeds}   # vivent avec un agent LLM
+    au_refuge = lambda r, ids: sum(r["fin"].get(x) == "arrived" for x in ids)
+    autres = lambda r: [k for k in r["fin"] if k not in cible]
     print(f"## Règles / LLM, comparaison contrôlée ({len(seeds)} graines appariées)\n\n"
           f"Crue lente, alerte 09:10, rumeur 09:03, 100 habitants, règle de l'eau `strict`, mode sync. Bras « LLM » : {len(cible)} habitants "
           f"({', '.join(cible)}) pensent avec `qwen2.5` 7b (un sur deux) ou 0.5b, Ollama local, sans supervision ; bras « règles » : les mêmes suivent leurs règles. "
-          "p : test exact des signes apparié (permutation sur les graines).\n")
-    def ligne(lab, f, fmt="{:.1f}"):
-        """Une ligne du tableau : moyenne de la mesure f dans chaque bras, écart, nombre de graines dans chaque sens, et p apparié."""
-        a, b = [f(R[s]) for s in seeds], [f(L[s]) for s in seeds]
-        print(f"| {lab} | {fmt.format(statistics.mean(a))} | {fmt.format(statistics.mean(b))} | {statistics.mean(b) - statistics.mean(a):+.2f} | "
-              f"{sum(y > x for x, y in zip(a, b))} / {sum(y < x for x, y in zip(a, b))} | {test_apparie(a, b):.3f} |")
-    def sous(r, f):
-        """La mesure f(r, habitant) pour chacun des habitants concernés (ceux qui ont un LLM dans le bras « LLM »)."""
-        return [f(r, x) for x in cible]
-    print("| mesure (moyenne par run) | règles | LLM | écart | graines LLM > / < règles | p |\n|---|---|---|---|---|---|")
-    ligne("**toute la population** : au refuge (/100)", lambda r: r["i"]["safe"])
-    ligne("à l'abri hors refuge", lambda r: r["i"]["sheltered"])
-    ligne("victimes", lambda r: len(r["vic"]), "{:.2f}")
-    ligne("exposés à l'eau", lambda r: r["i"].get("exposed", 0))
-    ligne("départ moyen (min après 09:00)", lambda r: r["i"]["depart_delay_avg"])
-    ligne("contexte commun moyen", lambda r: r["i"]["common_context_avg"], "{:.3f}")
-    ligne(f"**les {len(cible)} habitants concernés** : au refuge", lambda r: sum(v == "arrived" for v in sous(r, lambda r, x: r["fin"].get(x))))
-    ligne("partis avant la fin", lambda r: sum(x in r["dep"] for x in cible))
-    ligne("départ moyen des partis (min)", lambda r: statistics.mean([r["dep"][x] for x in cible if x in r["dep"]] or [60]))
-    ligne("ont cru le pont fermé", lambda r: sum(x in r["ferme"] for x in cible))
-    ligne("ont relayé la rumeur", lambda r: sum(x in r["relais"] for x in cible))
-    ligne("victimes", lambda r: sum(x in r["vic"] for x in cible), "{:.2f}")
-    ligne("**les 80 autres** : au refuge", lambda r: sum(v == "arrived" for k, v in r["fin"].items() if k not in cible))
-    foyer = {s: {m for ms in L[s]["familles"].values() if set(ms) & L[s]["llm"] for m in ms} - L[s]["llm"] for s in seeds}   # vivent avec un agent LLM
-    ligne("dont ceux qui vivent avec un agent LLM", lambda r: sum(r["fin"].get(x) == "arrived" for x in foyer[r["seed"]]))
-    ligne("dont ceux sans lien de foyer", lambda r: sum(v == "arrived" for k, v in r["fin"].items() if k not in cible and k not in foyer[r["seed"]]))
+          "Écart : moyenne des écarts par graine (LLM − règles), avec son intervalle de confiance à 95 % (loi de Student, appariée). "
+          "p : test exact des signes apparié (permutation sur les graines) ; p Holm : corrigé pour les tests multiples du tableau.\n")
+    MESURES = [("**toute la population** : au refuge (/100)", lambda r: r["i"]["safe"], "{:.1f}"),
+               ("à l'abri hors refuge", lambda r: r["i"]["sheltered"], "{:.1f}"),
+               ("victimes", lambda r: len(r["vic"]), "{:.2f}"),
+               ("exposés à l'eau", lambda r: r["i"].get("exposed", 0), "{:.1f}"),
+               ("départ moyen (min après 09:00)", lambda r: r["i"]["depart_delay_avg"], "{:.1f}"),
+               ("contexte commun moyen", lambda r: r["i"]["common_context_avg"], "{:.3f}"),
+               (f"**les {len(cible)} habitants concernés** : au refuge", lambda r: au_refuge(r, cible), "{:.1f}"),
+               ("partis avant la fin", lambda r: sum(x in r["dep"] for x in cible), "{:.1f}"),
+               ("départ moyen des partis (min)", lambda r: statistics.mean([r["dep"][x] for x in cible if x in r["dep"]] or [60]), "{:.1f}"),
+               ("ont cru le pont fermé", lambda r: sum(x in r["ferme"] for x in cible), "{:.1f}"),
+               ("ont relayé la rumeur", lambda r: sum(x in r["relais"] for x in cible), "{:.1f}"),
+               ("victimes", lambda r: sum(x in r["vic"] for x in cible), "{:.2f}"),
+               ("**les 80 autres** : au refuge", lambda r: au_refuge(r, autres(r)), "{:.1f}"),
+               ("dont ceux qui vivent avec un agent LLM", lambda r: au_refuge(r, foyer[r["seed"]]), "{:.1f}"),
+               ("dont ceux sans lien de foyer", lambda r: au_refuge(r, [k for k in autres(r) if k not in foyer[r["seed"]]]), "{:.1f}")]
+    lignes = [(lab, [f(R[s]) for s in seeds], [f(L[s]) for s in seeds], fmt) for lab, f, fmt in MESURES]
+    ps = holm([test_apparie(a, b) for _, a, b, _ in lignes])
+    print("| mesure (moyenne par run) | règles | LLM | écart [IC 95 %] | graines LLM > / < règles | p | p Holm |\n|---|---|---|---|---|---|---|")
+    for (lab, a, b, fmt), (p, ph) in zip(lignes, ps):
+        print(f"| {lab} | {fmt.format(statistics.mean(a))} | {fmt.format(statistics.mean(b))} | {ic95([y - x for x, y in zip(a, b)])} | "
+              f"{sum(y > x for x, y in zip(a, b))} / {sum(y < x for x, y in zip(a, b))} | {p:.3f} | {ph:.3f} |")
     print(f"\n(en moyenne {statistics.mean(len(foyer[s]) for s in seeds):.0f} des 80 vivent avec un agent LLM)")
     chg = [sum(R[s]["fin"].get(x) != L[s]["fin"].get(x) for x in R[s]["fin"]) for s in seeds]
     chg_autres = [sum(R[s]["fin"].get(x) != L[s]["fin"].get(x) for x in R[s]["fin"] if x not in cible) for s in seeds]
@@ -326,6 +359,21 @@ def controle():
         for k, v in L[s]["inc"].items(): inc[k] = inc.get(k, 0) + v
     print(f"\nCoût du bras LLM : {statistics.mean(L[s]['appels'] for s in seeds):.0f} appels par run, latence moyenne "
           f"{statistics.mean(L[s]['latence'] for s in seeds) / 1000:.1f} s ; incidents (tous les runs) : {inc}")
+    rapides = {nom: lire_controle(f"{CONTROLE_OUT}/{nom}") for nom in REGLES_RAPIDES}
+    rapides = {nom: b for nom, b in rapides.items() if set(seeds) <= set(b)}
+    if not rapides: return
+    print("\n### Contrôle : des règles aussi rapides que le LLM ?\n\nLes 20 mêmes habitants restent en règles, mais plus réactives : "
+          "`regles_sans_confirmation` (aucune confirmation ni observation locale exigée), `regles_rapides` (et seuil de risque à 20), "
+          "`regles_immediates` (seuil 0 : départ dès la première évaluation). Les 80 autres ne changent pas.\n")
+    tous = {"regles": R, **rapides, "llm": L}
+    COURT = [("au refuge (/100)", lambda r: r["i"]["safe"]), ("départ moyen des 20 (min)", MESURES[8][1]),
+             ("les 20 : au refuge", MESURES[6][1]), ("les 80 autres : au refuge", MESURES[12][1]), ("victimes", MESURES[2][1])]
+    print("| bras | " + " | ".join(lab for lab, _ in COURT) + " | LLM − bras, au refuge [IC 95 %] | p | LLM − bras, les 80 autres [IC 95 %] | p |\n|---|" + "---|" * (len(COURT) + 4))
+    for nom, b in tous.items():
+        cols = " | ".join(f"{statistics.mean(f(b[s]) for s in seeds):.1f}" for _, f in COURT)
+        if nom == "llm": print(f"| **{nom}** | {cols} | | | | |"); continue
+        d1 = [L[s]["i"]["safe"] - b[s]["i"]["safe"] for s in seeds]; d2 = [MESURES[12][1](L[s]) - MESURES[12][1](b[s]) for s in seeds]
+        print(f"| {nom} | {cols} | {ic95(d1)} | {test_apparie([0] * len(d1), d1):.3f} | {ic95(d2)} | {test_apparie([0] * len(d2), d2):.3f} |")
 
 if __name__ == "__main__":
     if sys.argv[1:2] == ["controle"]: controle(); sys.exit()
